@@ -14,18 +14,22 @@ from . import device_admin
 _selection = ContextVar("manual_project", default=None)
 
 
-def active(policy, project):
-    """Check the grant again after awaits, even in the originating request."""
+def selection(policy, project):
+    """None for ordinary work, False for a revoked manual request, True for a live one."""
     selected = _selection.get()
     if not selected:
-        return False
+        return None
     task, desk, owner, session, grant = selected
     try:
         if asyncio.current_task() is not task or desk.policy is not policy or project != owner:
-            return False
+            return None
     except RuntimeError:  # no event loop in a worker thread
-        return False
+        return None
     return device_admin.current(desk, owner, session) is grant
+
+
+def active(policy, project):
+    return selection(policy, project) is True
 
 
 def session(desk, project):

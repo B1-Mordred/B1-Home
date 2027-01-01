@@ -430,8 +430,8 @@
     const project=state.project,policy=state.policy.epoch,session=noteSession;
     const draft=!original&&!savedEditor.body&&!savedEditor.path&&editorDirty()?
       {body:val("editor"),path:val("targetFile")}:null;
-    const caps=capDraft;
-    if((!draft&&!caps)||!active||project!==settingsProject){window.deskReset();return;}
+    const caps=capDraft,applications=extra.drafts();
+    if((!draft&&!caps&&!applications)||!active||project!==settingsProject){window.deskReset();return;}
     reset();
     show("overview");
     run(async()=>{
@@ -445,7 +445,9 @@
         $("targetFile").value=draft.path;
         editorSize();
       }
-      show(draft?"tools":"control");
+      if(applications)extra.restoreDrafts(applications);
+      show(draft?"tools":applications?"apps":"control");
+      if(!draft&&applications)$(applications.source?"newSource":"officeBody").closest("details").open=true;
       return "Adminzugang beendet. Dein ungespeicherter Entwurf bleibt in diesem Tab.";
     });
   }
@@ -454,7 +456,7 @@
       // Drop controls now, even when another view or a modal is on top.
       // Sensitive administrative views must not survive expiry or a lock.
       // Keep unrelated editor drafts when only the device controls were open.
-      const loaded=original||savedEditor.body||val("screenText")||$("programResult").textContent||
+      const loaded=original||savedEditor.body||extra.loaded()||val("screenText")||$("programResult").textContent||
         $("publicReport").textContent||!$("dynamicImage").hidden||!$("desktopImage").hidden;
       if(loaded||["inventory","assistance","locations","world","life","partner","dimensions",
           "personal","apps","flows","rooms","tools","scripts","investigate"].includes(panel.dataset.section)){

@@ -118,11 +118,17 @@ class Policy:
         """For an explicit local control. Keep the requested action/device cap."""
         from . import manual
         limit = self.limit(p, tool, task)
-        return task if not self.stopped and manual.active(self, p) else limit
+        selected = manual.selection(self, p)
+        if selected is None:
+            return limit
+        # A pending action cannot change its operator while it is waiting.
+        # This also applies if ordinary tool permissions would have sufficed.
+        return task if selected and not self.stopped else 0
 
     def manual_require(self, p, tool, n=2, task=4):
         if self.manual_limit(p, tool, task) < n:
             self.require(p, tool, n, task)
+            raise Denied("Adminzugang beendet. Bitte erneut prüfen.")
 
     def require(self,p,tool,n=2,task=4):
         if self.limit(p,tool,task)<n:

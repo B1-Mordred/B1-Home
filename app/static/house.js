@@ -209,6 +209,9 @@ window.houseUI=({panel,sendAction,confirmAction,bind,action,reload,val,options,g
     $("houseCount").textContent=model.devices.length+" Geräte · "+model.rules.filter(r=>r.enabled).length+" aktive Regeln · Stufe "+model.level;
     $("haPolicy").textContent=model.canLearn?"Lernen aktiv.":"Lernen pausiert oder Gedächtnis nicht freigegeben.";
     $("haLearning").textContent=model.learning?"Lernen ausschalten und Verlauf löschen":"Lernen einschalten";
+    $("haLearning").disabled=!model.learning&&!model.canEnableLearning;
+    if($("haLearning").disabled)$("haPolicy").textContent=
+      "Lernen aus. Einschalten erfordert Stufe 2 für das Projekt, Knoten, Smart Home und Hausautomation.";
     for(const id of ["haScenes","haRules","haSuggestions","haEvents"])$(id).replaceChildren();
     for(const r of model.scenes){
       const manual=model.setup?.playable?.includes(r.name);

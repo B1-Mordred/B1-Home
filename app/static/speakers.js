@@ -526,6 +526,8 @@ window.voiceUI=(()=>{
       activeStations.map(([k,v])=>(available[k]||k)+" · "+v).join("\n")+(state.resume?"\nWiederanlauf aktiv":""):
       (state.background?"Dauerbetrieb in anderem Projekt":"Dauerbetrieb aus");
     $("stationJoin").hidden=!activeStations.length||state.mode==="verified";
+    $("voiceBegin").disabled=!!state.background;
+    $("voiceEnrollmentHint").hidden=!state.background;
     $("stationChannels").replaceChildren();
     $("stationConsent").checked=$("stationResume").checked=false;
     $("observationConsent").checked=false;$("observationRow").hidden=true;

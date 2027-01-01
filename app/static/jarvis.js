@@ -361,6 +361,29 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
   bind("makePart",()=>produce("cad",{format:val("cadType"),shape:val("shape"),width:Number(val("cadWidth")),
     depth:Number(val(val("shape")==="ring"?"cadWidth":"cadDepth")),height:Number(val("cadHeight")),hole:Number(val("cadBore"))}));
   let localSource=null,sourceRevision=0,sourceText="",savedOffice="",savedGit=null;
+  let sourceLoaded=false;
+  // Only restore text entered into an empty buffer in this project. A loaded
+  // document (including its edits) belongs to its original authorization.
+  function drafts(){
+    const source=!sourceLoaded&&val("newSource")!==savedGit?val("newSource"):"";
+    const office=!!val("officeTitle")||val("officeBody")!==savedOffice;
+    if(!source&&!office)return null;
+    return {source,office:office?{title:val("officeTitle"),body:val("officeBody"),
+      format:val("officeType"),pdf:$("officePDF").checked}:null};
+  }
+  function restoreDrafts({source,office}){
+    if(source)$("newSource").value=source;
+    if(office){
+      $("officeTitle").value=office.title;
+      $("officeBody").value=office.body;
+      $("officeType").value=office.format;
+      $("officePDF").checked=office.pdf;
+    }
+  }
+  function loaded(){
+    return sourceLoaded||!!$("appOutput").textContent||!!$("dynamicText").textContent||
+      !!$("pageFields").childElementCount||!!$("pageLinks").childElementCount;
+  }
   function invalidateSource(){
     localSource=null;sourceRevision++;
     window.cancelSetting($("newSource"));
@@ -368,13 +391,15 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
   $("appPath").addEventListener("change",invalidateSource);
   async function loadSource(remote){
     const revision=sourceRevision,selected=()=>remote?val("pullPath"):path(),file=selected();
+    const proof=deviceAccess.forRequest("desk");
     const out=await (remote?sendAction("github",{path:file}):ask("loadSource",{path:file}));
-    const current=()=>panel.open&&sourceRevision===revision&&selected()===file;
+    const current=()=>panel.open&&sourceRevision===revision&&selected()===file&&proof===deviceAccess.forRequest("desk");
     if(!current())return "Auswahl geändert. Bitte erneut öffnen.";
     if(val("newSource")!==sourceText&&!await window.askSetting($("newSource"),"Quelltextentwurf verwerfen?",
         "Entwurf durch den gelesenen Text aus "+file+" ersetzen?"))return "Entwurf behalten.";
     if(!current())return "Auswahl geändert. Bitte erneut öffnen.";
     $("newSource").value=out.text;
+    sourceLoaded=true;
     sourceText=val("newSource");
     savedGit=null;
     localSource=remote?null:{file,stamp:out.sourceStamp};
@@ -493,7 +518,9 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     empty("cardReceipt");
     cardVersion++;
     empty("entryLinks");$("compareCard").hidden=true;
-    invalidateSource();sourceText=savedOffice="";savedGit=null;
+    invalidateSource();sourceText=savedOffice="";savedGit=null;sourceLoaded=false;
+    $("newSource").value=$("pullPath").value="";
+    empty("dynamicText");
     cardDirty=false;
     flow.reset();pro.reset();
     data=editing=nav=null;
@@ -504,5 +531,5 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
   }
   const hasDraft=()=>cardDirty||!!data&&flow.dirty()||pro.hoursDirty()||!!val("officeBody")&&val("officeBody")!==savedOffice||
     val("newSource")!==sourceText&&val("newSource")!==savedGit;
-  return {render,reset,apply,loadSteps:flow.load,hasDraft};
+  return {render,reset,apply,loadSteps:flow.load,hasDraft,drafts,restoreDrafts,loaded};
 };

@@ -208,6 +208,7 @@ async def check_fact_draft(page):
     await first.get_by_text("Vergessen", exact=True).click()
     await page.click('#confirm button[value="yes"]')
     await first.wait_for(state="detached")
+    assert not await page.evaluate("deviceAccess.active()")
     assert await page.input_value("#fact") == "Querstrebe aus Birke"
 
     ready, release = asyncio.Event(), asyncio.Event()
@@ -284,6 +285,10 @@ async def check_uncertain_fact(page):
         await page.click("#factform button")
         await page.wait_for_selector("#confirm[open]")
 
+        # A periodic status update must not close this new, ordinary preview
+        # on account of the previous deletion having ended administration.
+        await page.evaluate("refresh()")
+        assert await page.is_visible("#confirm[open]")
         await interrupt_confirmation(page,"knowledge",saved)
         expected="vorhanden" if saved else "Speicherstatus unklar"
         await page.wait_for_selector(f'#minderror:focus:has-text("{expected}")')

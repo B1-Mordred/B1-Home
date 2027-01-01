@@ -868,7 +868,9 @@ class Desk:
                            "Die Erfassung folgt den neuen Projektgrenzen und den zugelassenen Eingängen.")
                     effect="Der systemweite Lernmodus bleibt eingeschaltet. "+scope+"\n"+effect
             labels=", ".join(f"{authority.TOOL_NAMES[k]} {v}" for k,v in limits.items())
-            detail=f"Autonomie {n}\n{effect}\nObergrenzen {labels}\nBeim Bestätigen prüft JARVIS den zuvor eingegebenen Anmeldecode."
+            credential=("die zuvor eingegebene Admin-PIN oder den B1-Anmeldecode" if
+                        isinstance(self.device_admin(p,s),device_admin.Admin) else "den zuvor eingegebenen Anmeldecode")
+            detail=f"Autonomie {n}\n{effect}\nObergrenzen {labels}\nBeim Bestätigen prüft JARVIS {credential}."
         elif action in ("share","unshare"):
             target=memory.project(data["target"])
             row=self.db.execute("SELECT body FROM items WHERE project=? AND id=? AND kind<>'episode'",(p,ident)).fetchone()

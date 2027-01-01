@@ -1285,8 +1285,18 @@ async function changeMemory(data){
       try{
         await api("knowledge",{action:"confirm",token:preview.token,code,expected});
         if(!valid())return;
-        if(data.action==="wipe"){window.dialogLearning?.reset();refresh();}
-        if(["wipe","forget","forgetSkill","rollback","pause"].includes(data.action))cleanFeed();
+        if(["wipe","forget","forgetSkill","rollback","pause"].includes(data.action)){
+          // The confirmed operation has already reset this conversation on
+          // the server. Do not bind a new preview to a superseded grant while
+          // waiting for the next periodic status update.
+          if(data.action==="wipe")window.dialogLearning?.reset();
+          if(proof){
+            deviceAccess.clear(true);
+            $("alerts").textContent="Änderung bestätigt. Adminzugang nach dem Zurücksetzen erneut öffnen.";
+          }
+          cleanFeed();
+          refresh();
+        }
         if(data.action==="add"&&data.body===$("fact").value&&data.kind===$("kind").value)$("fact").value="";
         await loadMemory();
       }catch(e){

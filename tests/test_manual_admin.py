@@ -497,3 +497,121 @@ class ManualAccess(voices.Rig, unittest.IsolatedAsyncioTestCase):
         response = await self.api(action="house", verb="learning", value={"enabled": True})
         self.assertEqual(response.status, 422)
         self.assertIs(h.items(self.p, "config")["learn"], False)
+
+    async def test_cannot_inherit_regular_rights_after_admin_ends_while_waiting(self):
+        from app import device_admin
+        self.cap(4)
+        await self.unlock()
+        with self.tab(), manual.controls(self.d, self.p, self.s):
+            device_admin.end(self.s)
+            self.assertEqual(self.d.policy.manual_limit(self.p, "inventory"), 0)
+            with self.assertRaises(authority.Denied):
+                self.d.policy.manual_require(self.p, "inventory")
+            self.assertEqual(self.d.policy.limit(self.p, "inventory"), 4)
+        self.assertEqual(self.d.policy.manual_limit(self.p, "inventory"), 4)
+
+    async def test_expired_admin_during_model_status_cannot_save_or_restart(self):
+        from app import device_admin, model_control
+        self.cap(4)
+        report = self.model.manager.report()
+        async def revoked(front):
+            device_admin.end(self.s)
+            return report
+        with patch.object(self.d, "automation", True):
+            for action in ("modelPolicy", "modelRetest"):
+                for personal_pin in (True, False):
+                    with self.subTest(action=action, personal_pin=personal_pin):
+                        await self.sign(personal_pin)
+                        args = dict(config=self.model.manager.signature[:12], version=0)
+                        if action == "modelPolicy":
+                            args.update(level=3, dialog="auto", voice="auto")
+                        draft = await self.request(action=action, **args)
+                        with patch.object(model_control.model_status, "query", side_effect=revoked) as query, \
+                                patch.object(model_control.model_status, "restart") as reset:
+                            response = await self.api(action="confirm", token=draft["token"],
+                                                      code=self.pin if personal_pin else self.code)
+                            query.assert_awaited_once()
+                            self.assertIn(response.status, (403, 422))
+                            self.assertEqual(model_control.settings(self.d, self.p)["version"], 0)
+                            reset.assert_not_called()
+
+    async def test_expired_admin_during_replay_preserves_current_lesson(self):
+        from app import device_admin, studio
+        self.cap(4)
+        world = self.d.world
+        world.enabled = True
+        await self.unlock()
+
+        async def op(verb, **value):
+            return await self.request(action="world", verb=verb, value=value)
+
+        with patch("app.world.shelf.application", studio.process):
+            for cards in (["drawing", "parts", "record"], ["next", "parts"]):
+                trial = await op("trial", name="Montage", description="", cards=cards)
+                proposal = await op("teach", trial=trial["trial"])
+                await self.request(action="confirm", token=proposal["token"], code=self.pin)
+            current, earlier = world.lessons(self.p)
+            self.assertTrue(current["active"])
+            self.assertFalse(earlier["active"])
+            proposal = await op("restore", id=earlier["id"])
+            original = world.test
+            async def revoke(cards):
+                value = await original(cards)
+                device_admin.end(self.s)
+                return value
+            with patch.object(world, "test", side_effect=revoke) as run:
+                result = await self.api(action="confirm", token=proposal["token"], code=self.pin)
+                run.assert_awaited_once()
+            self.assertIn(result.status, (403, 422))
+            self.assertEqual(list(world.lessons(self.p)), [current, earlier])
+
+    def other_station(self):
+        import json
+        from app.speakers import profiles, stations
+        later = "Nebenraum"
+        self.d.set_policy(later, 4, dict.fromkeys(authority.TOOLS, 4))
+        self.d.automation = True
+        self.h.vault.enroll(later, profiles.details(dict(voices.fields(), name="Probe B")),
+                            voices.references(2))
+        self.h.stations.device = "synthetic"
+        cfg = dict(project=later, epoch=self.d.policy.view(later)["epoch"], sources={"device": 3},
+                   resume=True, binding="", audio="synthetic", model=profiles.MODEL)
+        with self.h.vault.db:
+            self.h.vault.db.execute("INSERT INTO station VALUES(1,?)", (json.dumps(cfg),))
+        self.h.stations.install(cfg, stations.STATION)
+        self.assertTrue(self.h.valid())
+        return cfg
+
+    def assert_other_station(self, cfg):
+        import json
+        self.assertTrue(self.h.valid())
+        self.assertEqual(self.h.stations.config, cfg)
+        stored, = self.h.vault.db.execute("SELECT grant_json FROM station WHERE slot=1")
+        self.assertEqual(json.loads(stored[0]), cfg)
+
+    async def test_profile_changes_leave_other_station_and_restart_choice_untouched(self):
+        cfg = self.other_station()
+        await self.unlock()
+        denied = await self.api("speakers", action="begin", code=self.pin, consent=True,
+                                **dict(voices.fields("guest"), name="Probe A", rights=[]))
+        self.assertEqual(denied.status, 409)
+        self.assertIsNone(self.h.enrollment)
+        self.assert_other_station(cfg)
+        await self.api("speakers", action="cancel")
+        self.assert_other_station(cfg)
+        await self.sign(False)
+        for action in ("update", "remove"):
+            details = dict(voices.fields("guest"), name="Profil A", rights=[]) if action == "update" else {}
+            response = await self.api("speakers", action=action, code=self.code, id=self.ident, **details)
+            self.assertEqual(response.status, 200)
+            self.assert_other_station(cfg)
+
+    async def test_station_choice_is_revoked_only_in_affected_project(self):
+        from app.speakers import profiles
+        cfg = self.other_station()
+        self.h.vault.enroll(self.p, profiles.details(dict(voices.fields(), name="Test C")),
+                            voices.references(3))
+        self.assert_other_station(cfg)
+        person, = self.h.vault.profiles(cfg["project"])
+        self.h.vault.change(cfg["project"], person.ident)
+        self.assertIsNone(self.h.vault.db.execute("SELECT 1 FROM station").fetchone())

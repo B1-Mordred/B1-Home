@@ -205,6 +205,56 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
             await expect(page.locator("#voiceCode")).to_have_value("")
             self.assertEqual(await page.evaluate("micAttempts"), 0)
 
+    async def test_admin_lock_clears_remote_source_and_keeps_only_typed_office_draft(self):
+        desk = self.front.desk
+        with patch.object(desk, "repo", "synthetic/demo"), \
+                patch.object(desk, "github", AsyncMock(return_value={"text": "Testinhalt der Quelle"})) as remote:
+            async with self.manual_admin(pin=True) as (page, _):
+                await page.click('button[data-panel="apps"]')
+                await page.click("details:has(#officeBody) > summary")
+                await page.fill("#officeBody", "Eigene Folie")
+                await page.click("details:has(#newSource) > summary")
+                await page.fill("#pullPath", "Test.txt")
+                await page.click("#readRemote")
+                await expect(page.locator("#newSource")).to_have_value("Testinhalt der Quelle")
+                remote.assert_awaited_once()
+                await page.click("#deskOverview")
+                await page.evaluate("deviceAccess.lock()")
+                await expect(page.locator("#newSource")).to_have_value("")
+                await expect(page.locator("#pullPath")).to_have_value("")
+                await expect(page.locator("#officeBody")).to_have_value("Eigene Folie")
+                await expect(page.locator("#deskMessage")).to_contain_text("Entwurf bleibt")
+
+    async def test_manual_admin_lock_keeps_own_source_draft(self):
+        async with self.manual_admin() as (page, _):
+            await page.click("#work")
+            await page.click('button[data-panel="apps"]')
+            await page.click("details:has(#newSource) > summary")
+            await page.fill("#newSource", "Selbst geschriebene Zeile")
+            await page.evaluate("deviceAccess.lock()")
+            await expect(page.locator("#deskMessage")).to_contain_text("Entwurf bleibt")
+            await expect(page.locator("#newSource")).to_have_value("Selbst geschriebene Zeile")
+            await expect(page.locator("#newSource")).to_be_visible()
+
+    async def test_house_disabling_learning_does_not_offer_automation_at_zero(self):
+        desk = self.front.desk
+        desk.house.enabled = True
+        with desk.db:
+            desk.house.put(self.p, "config", "learn", True)
+        async with self.manual_admin(pin=True) as (page, pin):
+            await page.click("#manageOpen")
+            await page.fill("#manageSearch", "")
+            await page.click('[data-route="nodes#house"]')
+            await page.click("#haLearn > summary")
+            await expect(page.locator("#haLearning")).to_be_enabled()
+            await page.click("#haLearning")
+            await page.fill("#extraCode", pin)
+            await page.click('#confirm button[value="yes"]')
+            await expect(page.locator("#haLearning")).to_have_text("Lernen einschalten")
+            await expect(page.locator("#haLearning")).to_be_disabled()
+            await expect(page.locator("#haPolicy")).to_contain_text("Stufe 2")
+            self.assertIs(desk.house.items(self.p, "config")["learn"], False)
+
     async def test_personal_admin_does_not_need_a_second_setup_grant(self):
         await self.check_setup_switch("general")
 

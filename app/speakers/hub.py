@@ -35,6 +35,10 @@ RETRY = "Zu wenig Sprache für die Stimmprüfung. Bitte alles mit „Meine Anfra
 LEAD_IN = re.compile(r"^meine anfrage lautet\b[\s,:.?!–-]+", re.I)
 
 
+class VoiceInputBusy(Exception):
+    """Enrollment cannot replace an unrelated session or unattended station."""
+
+
 class SpeakerUnavailable(Exception):
     """The local worker could not confirm the requested model."""
 
@@ -466,6 +470,8 @@ class Speakers:
                         raise ValueError()
                     return web.json_response(await self.manage(sid, p, action, data))
             return web.json_response(await self.manage(sid, p, action, data))
+        except VoiceInputBusy:
+            return fail(409, "Spracheingang belegt. Zuerst die laufende Sprachsitzung oder den Dauerbetrieb ausdrücklich beenden.")
         except SpeakerUnavailable:
             return fail(503, "Lokaler Sprecherdienst oder Modell für die Stimmprüfung noch nicht bereit. Später erneut prüfen.")
         except UNAVAILABLE:
@@ -640,13 +646,13 @@ class Speakers:
             self.optimizer.clear(p,data["id"])
             self.front.desk.board.standing.erase(p,data["id"])
             self.front.desk.initiative.drop_voice(p,data["id"])
-            self.lock(keep_browser=True)
+            self.lock(project=p, keep_browser=True)
         elif action == "update":
             if self.vault.change(p, data["id"], profiles.details(data)):
                 self.optimizer.clear(p,data["id"])
                 self.front.desk.board.standing.stop(p,data["id"])
                 self.front.desk.initiative.drop_voice(p,data["id"])
-            self.lock(keep_browser=True)
+            self.lock(project=p, keep_browser=True)
         elif action in ("arm", "remember"):
             self.front.desk.policy.require(p, "speakers", 1)
             generation = self.serial
@@ -698,7 +704,8 @@ class Speakers:
                 person=next(v for v in self.vault.profiles(p) if v.ident==data["id"])
                 if not self.optimizer.levels(p,person)[1]:
                     raise ValueError()
-            self.lock(keep_browser=True)
+            self.require_free_input(sid, p)
+            self.lock(project=p, keep_browser=True)
             self.enrollment=dict(sid=sid,p=p,test=data["id"],expires=time.monotonic()+(600 if compare else 360),
                                  compare=compare,version=self.optimizer.version,measurements=[],
                                  epoch=self.front.desk.policy.view(p)["epoch"],rows=[],busy=False)
@@ -710,7 +717,8 @@ class Speakers:
             if not operator:
                 self.front.desk.policy.require(p, "speakers", 1)
             details = profiles.details(data)
-            self.lock(keep_browser=True)
+            self.require_free_input(sid, p)
+            self.lock(project=p, keep_browser=True)
             self.enrollment = dict(
                 sid=sid,
                 p=p,
@@ -728,8 +736,9 @@ class Speakers:
                 raise ValueError()
             if "test" in e or len(e["rows"]) != 3 or e["busy"]:
                 raise ValueError()
+            self.require_free_input(sid, p)
             self.vault.enroll(p, e["details"], e["rows"])
-            self.lock(keep_browser=True)
+            self.lock(project=p, keep_browser=True)
         else:
             raise ValueError()
         self.front.desk.schedule.log(
@@ -749,6 +758,12 @@ class Speakers:
             }[action],
         )
         return {}
+
+    def require_free_input(self, sid, project):
+        if (self.stations.config or self.project not in (None, project)
+                or self.enrollment and self.enrollment["expires"] > time.monotonic()
+                and (self.enrollment["p"] != project or self.enrollment["sid"] != sid)):
+            raise VoiceInputBusy()
 
     def current(self, sid, p, token):
         e = self.enrollment

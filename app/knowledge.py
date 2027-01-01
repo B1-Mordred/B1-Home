@@ -41,7 +41,7 @@ def wipe_access(front,project):
     lines=[f"Stimmprofile im Projekt · {profiles}"]
     if profiles:
         lines.append("Die Stimmprüfung und persönliche Befehlscodes dieser Profile entfallen. Profile bei Bedarf neu einrichten. "
-                     "Das reguläre Backup enthält keine Stimmprofile. Lokalen Anmeldecode eingeben.")
+                     "Das reguläre Backup enthält keine Stimmprofile. Bitte den lokalen Bestätigungscode eingeben.")
     lines.append(f"Projektstufe {level} wird auf Stufe 2 zurückgesetzt." if level>2 else
                  f"Projektstufe {level} bleibt erhalten.")
     higher=sum(v>2 for v in rights["tools"].values())
@@ -560,7 +560,7 @@ class Knowledge:
                             self.front.desk.inventory.ensure(scope, 2, session)
                             authority.credentials(self.front, data.get("code", ""))
                         except ValueError:
-                            return fail(403,"Inventarfreigabe und lokalen Anmeldecode prüfen.")
+                            return fail(403,"Inventarfreigabe und Bestätigungscode prüfen.")
                     elif diagnostics or access[1]:
                         try:
                             authority.credentials(self.front,data.get("code",""))

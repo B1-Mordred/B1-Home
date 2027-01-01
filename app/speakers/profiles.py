@@ -212,6 +212,16 @@ class Vault:
                          tuple(valid["rights"]), tuple(valid["faceDevices"]), bool(policy.get("review")),
                          tuple(grant.get("rights", ())), grant.get("epoch", -1))
 
+    def forget_station(self, project):
+        # The single restart slot belongs to the project that confirmed it.
+        row = self.db.execute("SELECT grant_json FROM station WHERE slot=1").fetchone()
+        if row:
+            cfg = json.loads(row[0])
+            if not isinstance(cfg, dict) or not isinstance(cfg.get("project"), str):
+                raise ValueError()
+            if cfg["project"] == project:
+                self.db.execute("DELETE FROM station WHERE slot=1")
+
     def enroll(self, p, details, rows):
         # Enrollment requires three independently prompted consistent samples.
         name, role, policy = details
@@ -235,7 +245,7 @@ class Vault:
             self.db.execute(
                 "INSERT INTO voice_rights VALUES(?,?)", (ident, json.dumps(dict(policy, wledSet=True)))
             )
-            self.db.execute("DELETE FROM station")
+            self.forget_station(p)
             inputs.forget_browser(self.db, p)
         self.protected = True
         return ident
@@ -276,7 +286,7 @@ class Vault:
                 self.db.execute("DELETE FROM voice_preferences WHERE id=?", (ident,))
             if fields is None or not policy["faceDevices"]:
                 self.db.execute("DELETE FROM face_reference WHERE id=?", (ident,))
-            self.db.execute("DELETE FROM station")
+            self.forget_station(p)
             if changed:
                 self.db.execute("DELETE FROM personal_codes WHERE id=?", (ident,))
                 self.db.execute("DELETE FROM voice_evidence WHERE id=?", (ident,))

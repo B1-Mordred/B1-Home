@@ -151,13 +151,13 @@ def handle(ctx, session, request):
             return "Die Modellwahl braucht mindestens Planungsstufe 2. Nichts geändert."
         if request.topic == "learning" and not desk.dialog_learning.allowed(p):
             return ("Der persönliche Lernmodus ist hier gesperrt. Den systemweiten Lernmodus verwaltet "
-                    "ein Systemadministrator mit Anmeldecode. Nichts geändert.")
+                    "ein Systemadministrator in der Verwaltung. Nichts geändert.")
         if request.topic == "speech" and "context" not in ctx.rights:
             return "Für Sprachoptimierung fehlen die Gesprächsrechte. Nichts geändert."
         hint, ctx.setting = navigation(hub.front, session, request.topic, ctx)
         if ctx.setting and request.value:
             ctx.setting["proposal"] = request.value
-        return "Noch nichts geändert. Bitte prüfe die Auswahl und bestätige mit dem lokalen Anmeldecode. " + hint
+        return "Noch nichts geändert. Bitte prüfe die Auswahl und bestätige sie in der Verwaltung. " + hint
 
     scope = (ctx.sid, ctx.serial, p, desk.policy.view(p)["epoch"], ctx.ident, ctx.channel, ctx.mic)
     pending = ctx.pending_setting
@@ -176,7 +176,7 @@ def handle(ctx, session, request):
             return DENIED
         state = desk.dialog_learning.state(p, session)
         if state.get("system"):
-            return "Der systemweite Lernmodus lässt sich nur in der Verwaltung mit Anmeldecode ausschalten."
+            return "Der systemweite Lernmodus lässt sich nur in der Verwaltung mit Bestätigungscode ausschalten."
         if not state["projectActive"]:
             return "Der Lernmodus ist bereits aus."
         revision = state["run"]

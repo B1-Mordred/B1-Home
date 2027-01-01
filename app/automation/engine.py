@@ -67,6 +67,8 @@ class Engine:
 
     def level(self, p):
         from .. import manual
+        if manual.selection(self.d.policy, p) is False:
+            return 0
         operator = manual.session(self.d, p)
         return self.manual_level(p, operator) if operator else self.project_level(p)
 

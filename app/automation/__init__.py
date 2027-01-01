@@ -124,6 +124,7 @@ class Center(Engine):
             "proposals": proposals,
             "learning": bool(self.items(p, "config").get("learn", True)),
             "canLearn": bool(self.learn(p)),
+            "canEnableLearning": self.project_level(p) >= 2,
             "events": events,
             "colors": [name for name in v.COLORS if name != "aus"],
         }

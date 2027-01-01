@@ -34,7 +34,7 @@ def guard(front,code):
     try:
         authority.credentials(front,code)
     except ValueError as exc:
-        raise Problem("Bitte lokalen Anmeldecode prüfen.") from exc
+        raise Problem("Bitte den lokalen Bestätigungscode prüfen.") from exc
 
 
 class Locations(Updater):
@@ -262,7 +262,7 @@ class Locations(Updater):
 
     def answer(self,p,slot,kind,text,*,ctx=None,ref=None):
         if kind=="private":
-            return "Genaue Standortdaten kannst du nur unter Standort mit dem lokalen Anmeldecode einsehen."
+            return "Genaue Standortdaten kannst du nur unter Standort mit dem B1-Anmeldecode oder deiner aktiven Admin-PIN einsehen."
         if self.d.front.remote or self.d.policy.limit(p,"location")<2:
             return "Für Standortauskünfte fehlt die Projektfreigabe."
         _,epoch,cfg=self.get(p,slot)

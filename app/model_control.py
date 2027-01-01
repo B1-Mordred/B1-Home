@@ -60,9 +60,10 @@ async def checked_report(desk,p,s,action):
             raise ValueError()
         check_action(desk,p,s,action)
         return desk.policy.view(p)["epoch"],desk.revision.get(p,0)
+    operator=desk.device_admin(p,s)
     before=scope()
     report=await model_status.query(front)
-    if scope()!=before:
+    if scope()!=before or desk.device_admin(p,s) is not operator:
         raise ValueError()
     return report
 
