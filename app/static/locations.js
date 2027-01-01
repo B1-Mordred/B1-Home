@@ -50,6 +50,7 @@ window.locationsUI=({panel,sendAction,confirmAction,bind,options,block,busy})=>{
   form.addEventListener("change",mode);
   function clear(){
     generation++;
+    $("siteAdminHelp").hidden=true;
     $("siteConfigure").hidden=true;field("mode").disabled=false;
     districtDefault=false;form.reset();form.hidden=true;mode();
     $("siteCode").value="";$("siteName").value="";
@@ -78,6 +79,7 @@ window.locationsUI=({panel,sendAction,confirmAction,bind,options,block,busy})=>{
     slots([...new Set([...view.slots,slot])]);
     $("siteEdit").hidden=$("siteDelete").hidden=$("siteCurrent").hidden=!version;
     form.hidden=!!version;
+    $("siteAdminHelp").hidden=!deviceAccess.active();
     field("precise").disabled=!view.canUsePoint;
     defaultPoint=!!view.defaultPoint;
     if(!version){

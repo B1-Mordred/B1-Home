@@ -2218,11 +2218,14 @@
         <button type="button" id="siteGPS">Position dieses Browsers einmal übernehmen</button>
       </div>
       <small>Der Browser kann für die Position eigene Standortdienste verwenden. Manuelle Koordinaten funktionieren auch offline.</small>
-      <label>Datenabruf<select name="mode">
-        <option value="local">Nur lokal · ab Stufe 2</option>
-        <option value="manual">Auf Abruf · ab Stufe 3</option>
+      <label>Datenabruf<select name="mode" aria-describedby="siteLimits">
+        <option value="local">Nur lokal</option>
+        <option value="manual">Auf Abruf</option>
         <option value="auto">Automatisch aktuell halten · Stufe 4</option>
       </select></label>
+      <small id="siteLimits">Regulär ab Stufe 2 für das lokale Profil und die öffentliche Ortsmitte.
+        Eigene GPS-Koordinaten für Wetter und Luft ab Stufe 3. Externe Daten brauchen einen aktiven Recherchedienst.</small>
+      <small id="siteAdminHelp" hidden>Als Admin kannst du auch bei niedrigerer Stufe einzelne Abrufe bestätigen. Für die Automatik gelten weiterhin die Projektgrenzen.</small>
       <div id="siteOnline" hidden>
         <p>Die Vorauswahl richtet sich nach deinen Projektfreigaben unter Autonomie. Du kannst Dienste jederzeit abwählen.</p>
         <p>Je nach Auswahl gehen Ortsname, Land, öffentliche Ortsmitte und die unten ausgewählten Kennungen an die jeweiligen Anbieter. Die PLZ hilft lokal bei mehreren Treffern.</p>
@@ -2231,7 +2234,7 @@
           <label><input type="checkbox" name="feeds" value="air" checked> Luft und Pollen · 1 h</label>
           <label><input type="checkbox" name="feeds" value="news" checked> Lokale Nachrichten · 1 h</label>
         </div>
-        <label id="siteAccuracy" hidden><input type="checkbox" name="precise" checked> Wetter und Luft am eingetragenen GPS-Punkt über Open-Meteo abrufen (ab Stufe 3). Abwählen für die öffentliche Ortsmitte.</label>
+        <label id="siteAccuracy" hidden><input type="checkbox" name="precise" checked> Wetter und Luft am eingetragenen GPS-Punkt über Open-Meteo abrufen (regulär ab Stufe 3). Abwählen für die öffentliche Ortsmitte.</label>
         <h2>Zusätzliche Quellen</h2>
         <div class="siteFields">
           <div><label><input type="checkbox" name="feeds" value="warnings"> BBK-Warnungen · 10 min</label>
