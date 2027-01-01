@@ -281,12 +281,17 @@ async function refresh(){
     for(const node of document.querySelectorAll("[data-product]")){
       if(s.product&&node.textContent!==s.product)node.textContent=s.product;
     }
+    // Losing the system role clears learning details and invalidates outstanding reads.
+    // Apply this same unprivileged status only if it was current before that change.
+    const learningCurrent=revision===window.dialogLearning?.revision();
     deviceAccess.status(s.deviceAdmin);
+    const learningRevision=learningCurrent&&!s.dialogLearning?.master?.canManage?
+      window.dialogLearning?.revision():revision;
     window.cinemaUI?.update(s.cinema);
     window.deviceNoticeUI?.(s.newDevices);
     if(s.memory&&!settingsWrite)showMode(s.memory,true);
     if(s.dialogLearning)s.dialogLearning.voiceBrowser=s.voiceBrowser;
-    window.dialogLearning?.status(s.dialogLearning,revision);
+    window.dialogLearning?.status(s.dialogLearning,learningRevision);
     showModelSupply(s.modelSupply);
     $("allStop").hidden=!s.stopAvailable;
     $("allStop").textContent=s.stopped?"Stopp aktiv":"Notstopp";

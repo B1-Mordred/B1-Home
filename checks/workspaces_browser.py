@@ -15,7 +15,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parents[1] / f) for f in (".", "tes
 import initiative_browser as baseline
 import test_desk
 import test_integration as integration
-from app import authority
+from app import authority, device_admin
 
 
 AREAS = (
@@ -301,19 +301,71 @@ class Browser(baseline.Browser):
                     await refresh();
                 }""", code)
                 await expect(page.locator("#learnGlobal")).to_contain_text("bisherige Freigabe")
+                await expect(page.locator("#learnReach")).to_contain_text("Erst nach bestätigter Erweiterung")
                 await expect(page.locator("#learnSystemReport")).to_be_hidden()
                 await confirm("#learnSystemExpand", False)
                 await expect(page.locator("#learnState")).to_contain_text("Erfassung hier gesperrt")
+                await expect(page.locator("#learnReach")).to_contain_text("Erst nach bestätigter Erweiterung")
                 await confirm("#learnSystemExpand")
                 await expect(page.locator("#learnGlobal")).to_contain_text("alle Projektstufen")
+                await expect(page.locator("#learnReach")).to_contain_text("alle Nutzer und Projekte")
                 await expect(page.locator("#learnSystemExpand")).to_be_hidden()
+                with desk.db:
+                    desk.db.execute("UPDATE dialog_system SET reminded=reminded-90000")
+                await page.evaluate("""async () => {
+                    const r=await api("chat",{prompt:"Warum ist der Himmel blau?",source:"typed",skipAutoSearch:true});
+                    await r.text();
+                    await refresh();
+                }""")
+                await expect(page.locator("#learnState")).to_contain_text("1 Beitrag")
+                await expect(page.locator("#learningInfo")).to_contain_text("1 Beitrag")
                 await confirm("#learnSystemReport")
                 await expect(page.locator("#learnReport")).to_contain_text("systemweiter Lauf")
+                self.assertFalse(await page.evaluate("$('learningAck').hidden"))
                 await page.click("#manageOpen")
-                await page.click("#manageAdminLock")
-                await expect(page.locator("#learnReport")).to_be_empty()
-                await expect(page.locator("#learnSystemReport")).to_be_hidden()
-                await expect(page.locator("#learnSystem")).to_be_hidden()
+                await page.evaluate("""() => {
+                    const real=api;
+                    let release;
+                    const held=new Promise(resolve=>release=resolve);
+                    api=async (path,...args)=>{
+                        const reply=await real(path,...args);
+                        if(path==="status")await held;
+                        return reply;
+                    };
+                    window.releaseStatus=()=>{api=real;release();delete window.releaseStatus;};
+                }""")
+                try:
+                    await page.click("#manageAdminLock")
+                    await expect(page.locator("#learnReport")).to_be_empty()
+                    await expect(page.locator("#learnSystemReport")).to_be_hidden()
+                    await expect(page.locator("#learnSystem")).to_be_hidden()
+                    await expect(page.locator("#learnState")).not_to_contain_text("1 Beitrag")
+                    await expect(page.locator("#learningInfo")).not_to_contain_text("1 Beitrag")
+                    await expect(page.locator("#learningInfo")).to_contain_text("Systemweit aktiv")
+                    self.assertTrue(await page.evaluate("$('learningAck').hidden && $('learnAuth').hidden"))
+                finally:
+                    await page.evaluate("window.releaseStatus()")
+                await page.evaluate("refresh()")
+                await expect(page.locator("#learnState")).not_to_contain_text("1 Beitrag")
+
+                # The status that reports the end of the role also contains the new public state.
+                await page.close()
+                page = await browser.new_page(reduced_motion="reduce", viewport=dict(width=390, height=844))
+                page.set_default_timeout(8500)
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", code)
+                await page.click("#login button")
+                await page.click("#manageOpen")
+                await page.click('[data-route="@learning"]')
+                await expect(page.locator("#learnState")).to_contain_text("1 Beitrag")
+                for session in self.front.sessions.values():
+                    device_admin.end(session)
+                with desk.db:
+                    desk.db.execute("UPDATE dialog_master SET enabled=0 WHERE id=1")
+                await page.evaluate("refresh()")
+                self.assertIn("Pausiert", await page.text_content("#learnGlobal"))
+                self.assertNotIn("1 Beitrag", await page.text_content("#learningInfo"))
+                self.assertTrue(await page.evaluate("$('learningAck').hidden && $('learnSystem').hidden"))
                 self.assertEqual(desk.policy.view("Allgemein"), limits)
             finally:
                 await browser.close()

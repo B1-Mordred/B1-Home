@@ -67,6 +67,11 @@
     clearReport();
   }
   function close(){version++;panel.open=false;clear();}
+  function systemNotice(){
+    const state=$("learnState").textContent;
+    $("learningInfo").textContent=state+(state.endsWith(".")?"":".")+
+      " Gefilterte Dialogtexte und Verarbeitungsschritte werden lokal ausgewertet. Zum Ausschalten Verwaltung öffnen.";
+  }
   function reset(){
     close();scope=null;selection=null;
     $("learnSummary").textContent="";
@@ -89,6 +94,9 @@
     scope={project,run,joined,system,active:s.active,allowed:s.allowed&&!paused,master:s.master,systemVersion:s.systemVersion};
     $("learnMaster").hidden=!s.master;
     $("learnGlobal").textContent=paused?"Pausiert für alle Projekte.":"Bereit · systemweiter Lernmodus aus.";
+    $("learnReach").textContent=!system?"Ein bestätigter Start gilt für alle Nutzer und Projekte, auch auf Stufe 0.":
+      s.allLevelsSince==null?"Erst nach bestätigter Erweiterung zählen neue Dialoge auf allen Projektstufen.":
+      "Die Freigabe gilt für alle Nutzer und Projekte, auch auf Stufe 0.";
     $("learnAdminHint").hidden=!!s.master?.canManage;
     $("learnSystem").hidden=!s.master?.canManage;
     $("learnSystem").disabled=!system&&s.diagnosticsReady===false;
@@ -142,6 +150,7 @@
     renderOptions();
     $("learnOptions").hidden=system||paused||!s.allowed||(s.active&&!joined);
     $("learnStart").hidden=system||paused||!s.allowed||s.active;
+    if(system)scope.publicState=$("learnState").textContent;
     if(s.active&&(joined||system)&&Number.isInteger(s.currentCount)){
       $("learnState").textContent+=" · "+count(s.currentCount,"Beitrag","Beiträge")+" im laufenden Zeitraum";
       if(Number.isInteger(s.currentVoiceCount)){
@@ -158,9 +167,8 @@
     $("learnErase").hidden=!run;
     $("learnStop").hidden=!(s.projectActive??s.active);
     if(!s.active)details.close();
-    $("learningInfo").textContent=system?$("learnState").textContent+
-      " Der Lernmodus gilt für alle Nutzer. Gefilterte Dialogtexte und Verarbeitungsschritte werden lokal ausgewertet. Zum Ausschalten Verwaltung öffnen.":
-      s.active?(s.reminder&&joined?"Tägliche Erinnerung · ":"")+$("learnState").textContent:"";
+    if(system)systemNotice();
+    else $("learningInfo").textContent=s.active?(s.reminder&&joined?"Tägliche Erinnerung · ":"")+$("learnState").textContent:"";
     $("learningAck").hidden=!(s.reminder&&(joined||system&&s.master?.canManage));
     if(!joined&&(!system||!s.active||!s.master?.canManage))clearReport();
   }
@@ -385,11 +393,18 @@
       synthesisMs:Math.round(synthesisMs),playMs:Math.round(playMs)}).catch(()=>{});
   }
   function adminEnded(){
-    // Clear the code, report and any pending confirmation before the next status response.
+    // Drop admin-only fields synchronously, even while the next status is pending.
     if(scope?.master?.canManage){
       version++;
       clear();
       scope.master={...scope.master,canManage:false};
+      $("learnAdminHint").hidden=false;
+      if(scope.system){
+        details.close();
+        $("learnAuth").hidden=$("learningAck").hidden=true;
+        $("learnState").textContent=scope.publicState;
+        systemNotice();
+      }
       for(const id of ["learnSystem","learnSystemExpand","learnSystemReport","learnSystemErase","learnToggle"])
         $(id).hidden=true;
     }
