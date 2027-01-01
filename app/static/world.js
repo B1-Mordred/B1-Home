@@ -104,7 +104,7 @@ window.worldUI=({panel,sendAction:send,confirmAction,action,bind,options,block,v
       }
       if(!data.level){deselectStation();set("Clients","");set("Status",data.enabled?"Keine Freigabe · Autonomie prüfen":"Arbeitsplatz deaktiviert","empty");return;}
       const g=data.graph;
-      set("Status",levels[data.level]);
+      set("Status",data.manual?"Manuelle Verwaltung · Systemadministrator":levels[data.level]);
       options("worldMode",[["auto","Aus Kontext"],...Object.entries(data.modes)]);
       options("worldKind",Object.entries(data.kinds));
       options("worldRoom",[["","Projektweit"],...g.rooms.map(n=>[n,n])]);
@@ -277,7 +277,7 @@ window.worldUI=({panel,sendAction:send,confirmAction,action,bind,options,block,v
     options("worldStandby",[["","Keiner"],...sensors.filter(([id])=>id!==get("Sensor"))]);
     const possible=rows.filter(d=>d.parts.includes(chan));
     checks("Outputs",possible.map(d=>[d.device,d.name+" · max. "+d.maximum+" %"]));
-    $w("Adaptive").disabled=$w("Standby").disabled=model.level<4;
+    $w("Adaptive").disabled=$w("Standby").disabled=model.regulationLevel<4;
     regulationState();
   }
   function regulationState(){
@@ -290,7 +290,7 @@ window.worldUI=({panel,sendAction:send,confirmAction,action,bind,options,block,v
       count<1||count>4?"Bitte ein bis vier Ausgänge auswählen.":"";
     $w("Simulate").disabled=!!missing;
     const tier=yes("Adaptive")||get("Standby")?4:3;
-    $w("House").disabled=$w("Regulate").disabled=!!missing||model.level<tier;
+    $w("House").disabled=$w("Regulate").disabled=!!missing||model.regulationLevel<tier;
     set("Simulation",missing);
   }
   $w("Control").oninput=regulationState;
@@ -492,13 +492,6 @@ window.worldUI=({panel,sendAction:send,confirmAction,action,bind,options,block,v
       for(const b of $w("Clients").querySelectorAll("[aria-pressed]"))b.setAttribute("aria-pressed",String(b.dataset.station===r.key));
     }
   }
-  async function reopenAccess(scope){
-    const row=stationRows.find(r=>r.key===scope.key);
-    if(!visible()||station||scope.project!==project||!row||row.revision!==scope.revision||
-       row.stale||row.deviceReason)throw new Error("Terminal erneut auswählen. Projekt und Zugriff prüfen.");
-    showStation(row,true);
-    await stationAccess(row);
-  }
   async function currentStation(){
     const prior=station,mark=rev;
     if(!prior||prior.project!==project)throw new Error("Terminal erneut auswählen.");
@@ -567,5 +560,5 @@ window.worldUI=({panel,sendAction:send,confirmAction,action,bind,options,block,v
   }
   on("Export",()=>kit("portable"));on("Installed",()=>kit("installed"));
   on("Repair",()=>change("repair",{}));
-  return {enter,reset,leave,reopenAccess};
+  return {enter,reset,leave};
 };

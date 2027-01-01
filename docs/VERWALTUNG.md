@@ -22,8 +22,8 @@ Die Zahlen zählen Navigationsschritte bei bestehender Anmeldung, sichtbaren Rei
 | Ziel | Bisheriger Einstieg | Über Verwaltung | Bestätigung einer Änderung |
 | --- | --- | --- | --- |
 | Lernen | Projekte → System → Lernmodus für Dialoge (3) | Lernmodus für Dialoge (2) | Als Systemadministrator auf jeder Projektstufe mit lokalem Code und Bestätigung verwalten. |
-| Geräte als Admin | Projekte → Geräte (2) | Geräte als Admin (2) | Direkt nach Codeanmeldung. Alternativ mit persönlichem Adminprofil 15 Minuten in diesem Tab. |
-| Gerät zuordnen | Projekte → Geräte → Lokale Geräteeinrichtung (3) | Gerät einrichten (2) | Ein Code für fünf Minuten. Eine bewusste Kopplung oder Verbindungsprüfung bleibt gesondert. |
+| Adminzugang | Projekte → Geräte (2) | Adminzugang (2) | B1-Anmeldecode oder PIN eines bestätigten Adminprofils der Stufe 4. |
+| Gerät zuordnen | Projekte → Geräte → Lokale Geräteeinrichtung (3) | Gerät einrichten (2) | Im Adminzugang direkt verfügbar. Sonst fünf Minuten nach Bestätigung auf Projektstufe 4. Eine Kopplung oder Verbindungsprüfung startest du gesondert. |
 | Lagerort | Projekte → Inventar (2) | Inventar und Lagerorte (2) oder JARVIS → Inventar (2) | Keine Bestätigung für die Suche. Buchungen behalten ihre Prüfung. |
 | Profilrechte | Stimmen → Profil bearbeiten (2) | Profile und persönliche Rechte (2) | Bei mehreren Profilen die gewünschte Person wählen. Änderungen erfordern die bestehende Identitätsprüfung. |
 | Bedienfreigabe | Projekte → Geräte → Lokale Geräteeinrichtung → Gerätefreigaben anzeigen (4) | Gerät bedienen (2) | Falls nötig einmal Einrichtung freigeben. Pro neuer Freigabe den Code eingeben und die Vorschau bestätigen. |
@@ -35,24 +35,35 @@ Alle neuen Wege beginnen in der Kopfzeile. Ein Wechsel zwischen zwei Untermenüs
 
 ## Was gehört wohin?
 
-- **System** bündelt Allgemeines, Betrieb und Dienste, Browser und Audio, Stimme und Charakter, Modellwahl, Modellversorgung, Tests, Lernen, Datenschutz, Projekte, Websuche, Wissen und Standort.
+- **System** bündelt Adminzugang, Allgemeines, Betrieb und Dienste, Browser und Audio, Stimme und Charakter, Modellwahl, Modellversorgung, Tests, Lernen, Datenschutz, Projekte, Websuche, Wissen und Standort.
 - **Geräte und Räume** führt zu Erkennung und Zuordnung, Raumterminals, Mediathek, Kameras, Sehen, Hausautomation, WLED, Saugrobotern, Shelly, Sensoradaptern und ESP. Die Mediathek hat eine eigene lokale Bestätigung.
-- **Inventar** öffnet die Lagerortsuche, Einkauf, Wartung, Materialplanung und den Projektzwilling. Für artikelspezifische Einstellungen zuerst den Artikel auswählen. Der Bestand bleibt an die geltenden Inventarrechte gebunden.
+- **Inventar** öffnet die Lagerortsuche, Einkauf, Wartung, Materialplanung und den Projektzwilling. Für artikelspezifische Einstellungen zuerst den Artikel auswählen. Die manuelle Verwaltung gilt für das ausgewählte Projekt. Die Freigaben anderer Projekte bleiben bestehen.
 - **Nutzer und Rechte** enthält die Stimmprofile, persönlichen Codes, Sprachoptimierung und Stimmprüfung, persönliche Autonomie, Gerätebedienung sowie die Grenzen für Werkzeuge und Automatik.
 - **Arbeit und Automatik** enthält das Kontrollzentrum mit offenen Prüfungen, Regeln, Eigeninitiative, Arbeitsplatz, Tagesplan, Assistenz, Abläufe, Aufträge, Anwendungen, Werkzeuge, Skills, Werkstatt, Maßvergleich, Recherche und Protokoll.
 
-## Geräte als Admin
+## Adminzugang
 
-**Wer den B1-Anmeldecode eingibt, erhält Systemverwaltung.** Gib diesen Code nur Personen, denen du diese Befugnisse anvertrauen willst. Für deinen eigenen Shelly oder Fernseher kannst du die KI auf Stufe 0 lassen. Du brauchst dafür kein Stimmprofil und keine dauerhafte Einzelfreigabe.
+Unter **Verwaltung → Adminzugang** siehst du die Rolle und die verbleibende Zeit. „Geräte als Admin“ findet den Eintrag weiterhin über die Suche. Wähle das gewünschte Projekt. Seine Stufe und die Werkzeugstufen können für die manuelle Verwaltung auf 0 bleiben.
+
+| Zugang | Gültigkeit | Erneute Bestätigung im Formular |
+| --- | --- | --- |
+| Lokaler B1-Anmeldecode | Bestätigter Tab, bis zum Ende der Anmeldung, höchstens zwölf Stunden | B1-Anmeldecode |
+| Bestätigtes persönliches Adminprofil der Stufe 4 mit eigener PIN | Bestätigter Tab, aktuelles Projekt, höchstens 15 Minuten | Eigene Admin-PIN oder B1-Anmeldecode |
+
+Beide Anmeldungen geben dieselben manuellen Rechte. Das schließt bereits eingerichtete persönliche Adminprofile ein. Du kannst alle Bereiche des gewählten Projekts öffnen und dort etwa Artikel buchen, Fakten pflegen, Kalenderzeiten freigeben, den Arbeitsplatz einrichten und eine CAD-Kopie prüfen. Auch andere Nutzer, deren Rechte und der **Lernmodus für ganz B1** gehören zur Systemverwaltung. Prüfe deshalb, wem du ein bestätigtes Adminprofil der Stufe 4 gibst.
+
+Zur ersten Anmeldung am B1 dient der B1-Anmeldecode. Im bereits angemeldeten Browser kannst du den persönlichen Zugang mit der [achtstelligen PIN](SPRACHDIALOG.md#persönlicher-code-für-getippte-befehle) öffnen. Fehlt die PIN, wähle **Persönlichen Code einrichten**. Eine Stimmprüfung, ein Projekt auf Stufe 4 oder eine offene Profiländerung allein erteilen keine Adminrechte. Nach fünf fehlgeschlagenen PIN-Prüfungen gilt eine Wartezeit von fünf Minuten. Eine erneute Bestätigung verlängert die laufende Adminfreigabe nicht.
+
+### Geräte als Admin
 
 1. Melde dich auf deinem eigenen Gerät mit dem **B1-Anmeldecode** an. Prüfe unter **Verwaltung** die Anzeige **Systemadministrator · Sperren** und das ausgewählte Projekt.
 2. Unter **Gerät einrichten** findest du das Geräteverzeichnis. Beim [Shelly](SHELLY.md) wählst du **Einrichten**, vergibst Name und Raum und bestätigst **Kanäle einrichten**. Danach kannst du **Status lesen** oder eine Schaltung prüfen.
 3. Für einen gekoppelten Fernseher wählst du in der Mediathek unter **Wiedergabe auf** das Ziel. Wenn nur der Adminzugang die Wiedergabe erlaubt, endet sie mit der Freigabe. Bereits ausreichende reguläre Abspielrechte bleiben gültig.
 4. Zum Sperren wähle **Systemadministrator · Sperren** oder **Adminzugang beenden**. Das beendet die zusätzliche Freigabe. Wenn jemand anderes den Browser nutzen wird, melde dich vollständig ab. Abmelden widerruft auch die gespeicherten Bedienrechte dieses Browsers.
 
-Der Systemzugang gilt nur im bestätigten Tab und längstens bis zum Ablauf der Anmeldung nach zwölf Stunden. Ein neuer Tab, Neuladen und **Ohne Code verbinden** öffnen ihn nicht. Zur erneuten Bestätigung wähle **Verwaltung → Geräte als Admin → Mit B1-Anmeldecode als Systemadministrator anmelden**. Ein bewusst gewählter Projektwechsel bindet den Zugang neu an das Zielprojekt. Vorschauen und Geräte aus dem vorherigen Projekt werden nicht übernommen. Ein neues Gespräch und eingefügter Text verlängern die Frist nicht.
+Nach dem Neuladen oder in einem neuen Tab kannst du den Zugang über **Verwaltung → Adminzugang** erneut bestätigen. **Ohne Code verbinden** öffnet keine Systemverwaltung. Der persönliche Zugang endet bei Projektwechsel, Sperre oder Änderung des bestätigten Profils. Mit B1-Anmeldecode kann der bestätigte Tab bei einem bewusst gewählten Projektwechsel den Zugang neu an das Zielprojekt binden. Vorschauen und Geräte aus dem vorherigen Projekt werden verworfen. Ein neues Gespräch und eingefügter Text verlängern die Frist nicht.
 
-**Mit persönlichem Profil** kannst du alternativ **Geräte als Admin** öffnen und deinen achtstelligen [persönlichen Code](SPRACHDIALOG.md#persönlicher-code-für-getippte-befehle) eingeben. Dafür brauchst du ein bestätigtes Administratorprofil mit persönlicher Stufe 4. Fehlt der Code, wähle **Persönlichen Code einrichten** und bestätige mit dem B1-Anmeldecode. Dafür brauchst du kein Mikrofon. Die manuelle Gerätefreigabe gilt 15 Minuten im aktuellen Tab und Projekt. Sie erteilt für sich allein keine Rechte zur Verwaltung anderer Zugänge. Auf Projektstufe 4 beendet der Wechsel zur fünfminütigen Einrichtung mit B1-Anmeldecode die persönliche Gerätefreigabe. JARVIS lädt die gewählte Ansicht mit den neu bestätigten Rechten. Hat sich das gewählte Terminal inzwischen geändert, wähle es erneut aus.
+Manuell ausgelöste Tätigkeiten gelten nur für die gewählte Aktion und ihre bestätigte Vorschau. Ein manueller Ordnerscan aktiviert keine automatische Indexierung. Ein lokaler Tagesplan und regelbasierte Entwürfe können ohne KI erstellt werden. Ein gespeicherter Medienkatalog kann bis zur erforderlichen Werkzeugstufe für den Nachtlauf pausieren. Die Registrierung eines Festterminals überträgt keine Adminrechte an das Terminal. Für die zeitweise Nutzung als eigenständiges Terminal gelten die Terminalrechte.
 
 | Persönliche Stufe | Rolle |
 | --- | --- |
@@ -81,7 +92,7 @@ die Übersicht. Bereits zugängliche Widerrufe bleiben auch bei Stufe 0 möglich
 
 ## Lernen verwalten
 
-Wähle **Lernmodus für Dialoge**. Als Systemadministrator kannst du den Lernmodus für ganz B1 unabhängig von der Projektstufe mit dem lokalen Anmeldecode starten. Bei älteren systemweiten Freigaben wähle **Auf alle Projektstufen erweitern**, wenn auch Dialoge auf Stufe 0 erfasst werden sollen. Informiere alle Nutzer vor der Bestätigung. Der aktive Lauf gilt auch an freigegebenen Eingängen ohne eigene Browseranmeldung. Die Anzeige nennt gesperrte Erfassung und fehlende Voraussetzungen für den Modellvergleich. Über **Projektauswertung mit Code öffnen** siehst du die gefilterten Daten des aktuell gewählten Projekts.
+Wähle **Lernmodus für Dialoge**. Als Systemadministrator kannst du den Lernmodus für ganz B1 unabhängig von der Projektstufe mit dem B1-Anmeldecode oder deiner aktiven Admin-PIN starten. Bei älteren systemweiten Freigaben wähle **Auf alle Projektstufen erweitern**, wenn auch Dialoge auf Stufe 0 erfasst werden sollen. Informiere alle Nutzer vor der Bestätigung. Der aktive Lauf gilt auch an freigegebenen Eingängen ohne eigene Browseranmeldung. Die Anzeige nennt gesperrte Erfassung und fehlende Voraussetzungen für den Modellvergleich. Über **Projektauswertung mit Code öffnen** siehst du die gefilterten Daten des aktuell gewählten Projekts.
 
 **Lernmodus für ganz B1 ausschalten** verlangt erneut Code und Bestätigung. Der Schalter bleibt bei Abmeldung, Neustart und geänderten Werkzeuggrenzen gespeichert. Die Einstellungen persönlicher Läufe erweitern sich dadurch nicht.
 

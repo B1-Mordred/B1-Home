@@ -22,7 +22,7 @@ CREATE INDEX IF NOT EXISTS inventory_usage_stamp ON inventory_usage(item,stamp);
 def models(inv, projects, project):
     if project not in projects:
         projects[project] = (twin.read(inv.db, project)[1] if inv.d.partner.enabled
-                             and inv.level(project) and inv.d.policy.limit(project, "partner") else {})
+                             and inv.level(project) and inv.d.policy.manual_limit(project, "partner") else {})
     return projects[project]
 
 
@@ -36,7 +36,7 @@ def project(inv, p, owner, row, projects):
         if p == dest:
             manual = shopping
     needs = {}
-    if not row["archived"] and inv.d.partner.enabled and inv.d.policy.limit(p, "partner"):
+    if not row["archived"] and inv.d.partner.enabled and inv.d.policy.manual_limit(p, "partner"):
         for dest, node in inv.db.execute("""SELECT l.project,l.node FROM inventory_links l
                 LEFT JOIN inventory_grants g ON l.item=g.item AND g.project=l.project
                 WHERE l.item=? AND (l.project=? OR g.mode IN ('read','book'))""", (ident,owner)):

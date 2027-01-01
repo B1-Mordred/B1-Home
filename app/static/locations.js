@@ -2,7 +2,7 @@
 window.locationsUI=({panel,sendAction,confirmAction,bind,options,block,busy})=>{
   const form=$("siteForm"),field=name=>form.elements.namedItem(name);
   const fields=["city","country","postal","zone","address","lat","lon","mode","district","road","station","nearby","target"];
-  let generation=0,slot="home",version="",timer,open=false,polling=false,updating=false,nextRead=0;
+  let defaultPoint=false,generation=0,slot="home",version="",timer,open=false,polling=false,updating=false,nextRead=0;
   const active=n=>open&&generation===n&&panel.open&&panel.dataset.section==="locations";
   const request=async(verb,data={})=>{
     const n=generation;
@@ -69,7 +69,7 @@ window.locationsUI=({panel,sendAction,confirmAction,bind,options,block,busy})=>{
     if(view.setupOnly){
       clear();
       $("siteConfigure").hidden=false;
-      viewState($("siteStatus"),"Mit dem Anmeldecode kannst du das lokale Profil verwalten. Abrufe bleiben gesperrt.","empty");
+      viewState($("siteStatus"),"Mit deinem Bestätigungscode kannst du das lokale Profil verwalten. Abrufe bleiben gesperrt.","empty");
       return;
     }
     version=view.version;
@@ -79,8 +79,9 @@ window.locationsUI=({panel,sendAction,confirmAction,bind,options,block,busy})=>{
     $("siteEdit").hidden=$("siteDelete").hidden=$("siteCurrent").hidden=!version;
     form.hidden=!!version;
     field("precise").disabled=!view.canUsePoint;
+    defaultPoint=!!view.defaultPoint;
     if(!version){
-      field("precise").checked=view.canUsePoint;
+      field("precise").checked=defaultPoint;
       field("mode").value=view.defaults.mode;
       for(const el of form.querySelectorAll("[name=feeds]"))el.checked=view.defaults.feeds.includes(el.value);
       districtDefault=true;
@@ -135,7 +136,7 @@ window.locationsUI=({panel,sendAction,confirmAction,bind,options,block,busy})=>{
   const code=()=>{
     const secret=$("siteCode").value;
     $("siteCode").value="";
-    if(!secret){$("siteCode").focus();throw Error("Bitte lokalen Anmeldecode eingeben.");}
+    if(!secret){$("siteCode").focus();throw Error(deviceAccess.credential()+" erforderlich.");}
     return secret;
   };
   function config(){
@@ -177,7 +178,7 @@ window.locationsUI=({panel,sendAction,confirmAction,bind,options,block,busy})=>{
     $("siteDelete").hidden=!data.canDelete;
     field("mode").disabled=field("precise").disabled=true;
     field("mode").value="local";
-    viewState($("siteStatus"),"Nur auf B1 speichern. Zum Speichern erneut den Anmeldecode eingeben.","empty");
+    viewState($("siteStatus"),"Nur auf B1 speichern. Zum Speichern erneut den Bestätigungscode eingeben.","empty");
     if(data.config)return edit(data.config);
     for(const el of form.querySelectorAll("input[type=checkbox]"))el.checked=false;
     form.hidden=false;mode();field("city").focus();
@@ -189,11 +190,11 @@ window.locationsUI=({panel,sendAction,confirmAction,bind,options,block,busy})=>{
       el.checked=Array.isArray(c[el.name])?c[el.name].includes(el.value):c[el.name]===true;
     // Keep an existing opt-out. Apply defaults for functions that were never configured.
     if(field("precise").disabled)field("precise").checked=false;
-    else if(c.lat===null)field("precise").checked=true;
+    else if(c.lat===null)field("precise").checked=defaultPoint;
     if(!c.feeds.includes("route"))field("autoRoute").checked=true;
     districtDefault=!c.district&&!c.feeds.includes("warnings");
     $("siteCurrent").hidden=true;form.hidden=false;mode();field("city").focus();
-    return "Zum Speichern den Anmeldecode erneut eingeben.";
+    return "Zum Speichern den Bestätigungscode erneut eingeben.";
   }
   async function change(verb,data={}){
     const n=generation,secret=code(),preview=await request(verb,data);

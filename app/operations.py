@@ -99,7 +99,7 @@ class Operations:
         for card in cards:
             if card["id"] in receipts:
                 card["creation"]=receipts[card["id"]]
-        if self.d.policy.limit(p,"calendar")>=2:
+        if self.d.policy.manual_limit(p,"calendar")>=2:
             future=dayplan.future_focus(self.db,p,now)
             for card in cards:
                 if card["id"] in future and not card["done"]:
@@ -174,7 +174,7 @@ class Operations:
             permit.check(row,2)
         for tool in q["tools"]:
             level=max(2,q["level"]) if tool=="research" else q["level"]
-            self.d.policy.require(p,tool,level,q["cap"])
+            self.d.policy.manual_require(p,tool,level,q["cap"])
         if q["epoch"]!=self.d.policy.view(p)["epoch"]:
             raise ValueError()
         if q["kind"]=="flow" and q["level"]>2 and not self.d.automation:
@@ -348,7 +348,7 @@ class Operations:
             steps=flows.suggest(self.d.files,p,a["goal"],a.get("path",""),a.get("name",""))
             tools,_=flows.requirements(steps,False)
             for role in tools:
-                self.d.policy.require(p,role,1,q["cap"])
+                self.d.policy.manual_require(p,role,1,q["cap"])
             return dict(steps=steps,text="Ablauf vorbereitet. Bitte Parameter und Ziele prüfen.")
         if k=="designPart":
             path=a["path"]
@@ -567,7 +567,7 @@ class Operations:
     def closing_focus(self,p,q,a):
         if not q["id"] or not q["item"]["done"] or q["item"]["kind"] not in ("task","decision"):
             return ""
-        if self.d.policy.limit(p,"calendar")<2:
+        if self.d.policy.manual_limit(p,"calendar")<2:
             return "Verknüpfte Kalendertermine bleiben unverändert.\n"
         options=dayplan.future_focus(self.db,p,time.time()).get(q["id"],[])
         selected=a.get("releaseFocus",[])

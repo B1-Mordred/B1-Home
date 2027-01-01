@@ -2,8 +2,11 @@
 
 Cookie resumption, terminals, chat and automatic tasks have no tab proof.
 The B1 code authorizes the current local session without a speaker profile.
-Personal PINs remain short-lived and depend on a verified level-four profile.
+Both sign-ins grant the same manual role. Only a direct B1 login can be
+renewed across projects. Personal PINs stay bound to the verified administrator
+profile, its revision, the original project and a fifteen-minute deadline.
 """
+import asyncio
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -62,7 +65,7 @@ class Admin(Grant):
     def verify(self, desk, project, session):
         super().verify(desk, project, session)
         codes = desk.front.speakers.codes
-        if (codes.binding(project, session, devices=True) != self.binding
+        if (codes.binding(project, session, devices=True, operator=self) != self.binding
                 or codes.device_revision(project, self.subject) != self.revision):
             raise ValueError()
 
@@ -98,9 +101,17 @@ def end(session, *, proof=None):
         if session.get("mediaGrant") and session["mediaGrant"][-1] is grant:
             for name in ("mediaGrant", "mediaProfiles", "mediaCatalogs"):
                 session.pop(name, None)
+        if (session.get("rememberPending") or {}).get("operator") is grant:
+            session.pop("rememberPending", None)
         preview = session.pop("adminPreview", None)
         if preview and session.get("deskPending") is preview[0]:
             session.pop("deskPending", None)
+
+
+def role(grant):
+    # This describes an already authenticated grant. Never derive administration
+    # from a project level, a voice match or a flag in a client request.
+    return dict(system=isinstance(grant, (SystemAdmin, Admin)), personal=isinstance(grant, Admin))
 
 
 def install(desk, session, grant):
@@ -108,7 +119,7 @@ def install(desk, session, grant):
     desk.discard_device_preview(session)
     session.update(deviceAdmin=grant, deviceGrant=grant.setup)
     return dict(proof=grant.proof, seconds=max(0, int(grant.setup[2]-time.monotonic())),
-                project=grant.setup[0], system=isinstance(grant, SystemAdmin))
+                project=grant.setup[0], **role(grant))
 
 
 def begin(codes, project, session, ident, binding, until):
@@ -135,7 +146,7 @@ def new_dialog(desk, session, previous):
 
 
 def system(desk, project, session):
-    return isinstance(current(desk, project, session), SystemAdmin)
+    return isinstance(current(desk, project, session), (SystemAdmin, Admin))
 
 
 @contextmanager
@@ -150,7 +161,7 @@ def select(session, proof):
     try:
         yield
     finally:
-        scope[0] = None
+        scope[:] = [None]
         _request.reset(token)
 
 
@@ -166,6 +177,57 @@ def current(desk, project, session):
     return grant
 
 
+class PinConfirmation(str):
+    """Opaque one-use value. The text itself confers no permission.
+
+    The forms use a string field. No copy of the PIN is placed in a preview,
+    grant, snapshot or the request context. Only the exact object checked by
+    this handler, in its originating task, can satisfy the confirmation.
+    """
+    __slots__ = ()
+
+    def consume(self, front):
+        scope = _request.get()
+        if not scope or len(scope) != 2:
+            raise ValueError()
+        self.verify(front)
+        scope.append(True)
+
+    def verify(self, front):
+        scope = _request.get()
+        if not scope or len(scope) < 2:
+            raise ValueError()
+        ticket, task, desk, project, session = scope[1]
+        if (ticket is not self or task is not asyncio.current_task() or desk.front is not front
+                or not isinstance(scope[0], Admin) or current(desk, project, session) is not scope[0]):
+            raise ValueError()
+
+
+def recheck(front, fields):
+    """Repeat the live check after waiting, without accepting a second use."""
+    ticket = fields.get("code")
+    if isinstance(ticket, PinConfirmation):
+        ticket.verify(front)
+
+
+async def confirm_pin(desk, project, session, fields):
+    """Reconfirm an existing personal administrator for a single manual action."""
+    if not isinstance(fields, dict) or not isinstance(fields.get("code"), str):
+        return
+    grant = current(desk, project, session)
+    if not isinstance(grant, Admin):
+        return  # ordinary B1 confirmation
+    scope = _request.get()
+    codes = desk.front.speakers.codes
+    if not await codes.confirm_admin(project, session, grant, fields["code"]):
+        return
+    if (scope is not _request.get() or len(scope) != 1
+            or current(desk, project, session) is not grant):
+        raise ValueError()
+    fields["code"] = ticket = PinConfirmation()
+    scope.append((ticket, asyncio.current_task(), desk, project, session))
+
+
 def status(desk, project, session):
     if (not session or not session.get("deviceBrowser") or desk.front.remote
             or session.get("private") or desk.initiative.private(project) or desk.policy.stopped):
@@ -176,5 +238,5 @@ def status(desk, project, session):
         configured = bool(isinstance(grant, Admin) or not grant and codes and codes.configured(project))
     except storage.ERRORS:
         configured = False
-    return dict(active=bool(grant), system=isinstance(grant, SystemAdmin), project=project, configured=configured,
+    return dict(active=bool(grant), **role(grant), project=project, configured=configured,
                 seconds=max(0, int(grant.setup[2]-time.monotonic())) if grant else 0)

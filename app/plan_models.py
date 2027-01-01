@@ -133,8 +133,10 @@ def active(h, p, rooms, devices, scene=None):
 def lookup(h, p, rooms, devices, ident):
     row = devices[c.token(ident, 64)]
     directory = h.d.discovery
-    (device,) = [r for r in directory.state(p)["devices"] if r["id"] == ident]
-    level = min(row["level"], directory.level(p, device["kind"]))
+    from . import manual
+    session = manual.session(h.d, p)
+    (device,) = [r for r in directory.state(p, setup=session)["devices"] if r["id"] == ident]
+    level = min(row["level"], 4 if session else directory.level(p, device["kind"]))
     if not level or (device["kind"] != row["kind"] and row["kind"] != "http"):
         raise ValueError()
     if device["managed"] and device["kind"] in ("esp", "wled", "vacuum"):
@@ -144,6 +146,8 @@ def lookup(h, p, rooms, devices, ident):
 
 def options(h, p, rooms, devices, params):
     ident = params["id"]
+    from . import manual
+    session = manual.session(h.d, p)
     row, device, level = lookup(h, p, rooms, devices, ident)
     scene = h.items(p, "apartment").get("scene")
     links = h.items(p, "twin")
@@ -151,13 +155,13 @@ def options(h, p, rooms, devices, params):
     if device["kind"] == "wled" and level:
         for light in h.d.wled.rows(p):
             if lan.key("wled", light["board"]["mac"]) == ident and h.d.wled.level(
-                p, light
+                p, light, session=session
             ):
                 control = light["device"]
     if device["kind"] == "vacuum" and level:
         for robot in h.d.vacuum.rows(p):
             if lan.key("vacuum", robot["device"]) == ident and h.d.vacuum.level(
-                p, robot
+                p, robot, session=session
             ):
                 control = robot["device"]
     result = {

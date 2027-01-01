@@ -598,12 +598,12 @@
     <div class="nodeStrip"><div><small>B1 &nbsp; / &nbsp; <span data-product>JARVIS</span></small><h3>Wohnung und Geräte</h3></div><output id="nodeLink"></output></div>
     <section id="deviceAdmin" class="card" hidden aria-labelledby="deviceAdminTitle" tabindex="-1">
       <div class="row">
-        <h4 id="deviceAdminTitle">Geräte als Admin</h4>
+        <h4 id="deviceAdminTitle">Adminzugang</h4>
         <output id="deviceAdminState" role="status"></output>
       </div>
-      <p id="deviceAdminHint">Mit dem B1-Anmeldecode oder dem persönlichen Code deines Adminprofils kannst du Geräte in diesem Tab bedienen. Die KI erhält keine weiteren Rechte.</p>
+      <p id="deviceAdminHint">Mit B1-Anmeldecode oder der persönlichen PIN eines bestätigten Adminprofils der Stufe 4 kannst du alle Bereiche des Projekts verwalten. Die KI erhält keine weiteren Rechte.</p>
       <div class="row">
-        <label id="deviceAdminLabel">Persönlicher Code
+        <label id="deviceAdminLabel">Persönliche Admin-PIN
           <input id="deviceAdminPin" type="password" inputmode="numeric" autocomplete="off" maxlength="9"
                  placeholder="8 Ziffern" aria-describedby="deviceAdminHint">
         </label>
@@ -679,8 +679,8 @@
     </div>
     <details id="deviceWithdrawal" hidden>
       <summary>Gerätefreigaben widerrufen</summary>
-      <p>Auch bei abgesenkter Stufe kannst du bestehende Rechte entfernen. Zum Anzeigen und für jeden Widerruf den lokalen Anmeldecode eingeben.</p>
-      <div class="row"><label>Anmeldecode<input id="withdrawCode" type="password" maxlength="64" autocomplete="off"></label>
+      <p>Auch bei abgesenkter Stufe kannst du bestehende Rechte entfernen. Zum Anzeigen und für jeden Widerruf den Bestätigungscode eingeben.</p>
+      <div class="row"><label><span data-local-confirm>Lokaler Anmeldecode</span><input id="withdrawCode" type="password" maxlength="64" autocomplete="off"></label>
         <button id="withdrawList">Gespeicherte Rechte anzeigen</button></div>
       <div id="withdrawRows"></div>
     </details>
@@ -688,7 +688,7 @@
       <h4>Bedienanfrage vom Terminal</h4>
       <pre id="stationPreview"></pre>
       <div class="row">
-        <label>Lokaler Anmeldecode<input id="stationCode" type="password" maxlength="64" autocomplete="off"></label>
+        <label><span data-local-confirm>Lokaler Anmeldecode</span><input id="stationCode" type="password" maxlength="64" autocomplete="off"></label>
         <button id="stationConfirm">Einmal bestätigen</button>
         <button id="stationDeny">Ablehnen</button>
       </div>
@@ -698,7 +698,7 @@
       <p id="deviceSetupHint">Für fünf Minuten in diesem Projekt Geräte zuordnen und Grenzen speichern. Bei der Auswahl eines Geräts kann JARVIS dessen Verbindung prüfen. Die Mediathek hat eine eigene Bestätigung.</p>
       <p id="deviceSetupRights">Einrichten allein erlaubt keine Bedienung. Als Admin kannst du Geräte direkt bedienen. Andere Zugänge und die Automatik einzeln freigeben.</p>
       <div class="row">
-        <label id="setupCodeLabel">Lokaler Anmeldecode<input id="deviceCode" type="password" maxlength="64" autocomplete="off"></label>
+        <label id="setupCodeLabel"><span data-local-confirm>Lokaler Anmeldecode</span><input id="deviceCode" type="password" maxlength="64" autocomplete="off"></label>
         <button id="deviceUnlock">Einrichtung freigeben</button>
         <button id="deviceLock" hidden>Einrichtung beenden</button>
         <output id="setupRemaining" role="status"></output>
@@ -725,7 +725,7 @@
           </div>
           <p id="accessNote"></p>
           <div class="row">
-            <label>Lokaler Anmeldecode<input id="accessCode" type="password" maxlength="64" autocomplete="off"></label>
+            <label><span data-local-confirm>Lokaler Anmeldecode</span><input id="accessCode" type="password" maxlength="64" autocomplete="off"></label>
             <button id="deviceAllow">Einzelfreigabe prüfen</button>
           </div>
           <h4>Gespeicherte Rechte in diesem Projekt</h4>
@@ -1672,7 +1672,7 @@
     </div>
     <p id="roomStatus" role="status"></p>
     <div id="roomGrant" hidden>
-      <label>Lokaler Anmeldecode<input id="roomCode" type="password" maxlength="128" autocomplete="off"></label>
+      <label><span data-local-confirm>Lokaler Anmeldecode</span><input id="roomCode" type="password" maxlength="128" autocomplete="off"></label>
       <button id="roomUnlock">Auswahl für drei Minuten freigeben</button>
     </div>
     <div id="roomSelect" hidden>
@@ -1708,7 +1708,7 @@
       <label>Stimmprofil<select id="facePerson"></select></label>
       <label>Kamera der laufenden Verbindung<select id="faceDevice"></select></label>
       <label class="toggle"><input type="checkbox" id="faceConsent">Die Person willigt in drei Proben, die verschlüsselte Speicherung der Gesichtsmerkmale auf B1 und den Vergleich an den gewählten Eingängen ein.</label>
-      <label>Lokaler Anmeldecode<input id="faceCode" type="password" maxlength="128" autocomplete="off"></label>
+      <label><span data-local-confirm>Lokaler Anmeldecode</span><input id="faceCode" type="password" maxlength="128" autocomplete="off"></label>
       <div class="row"><button id="faceBegin">Einrichtung starten</button><button id="faceCancel">Abbrechen</button><button id="faceDelete">Referenz löschen</button></div>
       <strong id="faceProgress" role="status"></strong>
       <p id="faceNotice" role="alert"></p>
@@ -2134,13 +2134,13 @@
     <h2>Autonomie für dieses Projekt</h2>
     <p id="limits"></p>
     <p>Öffnen ändert keine Rechte. Unter jedem Werkzeug steht die wirksame Stufe im Projekt.
-       Der Entwurf gilt erst nach Vorschau und Bestätigung mit Anmeldecode.
+       Der Entwurf gilt erst nach Vorschau und persönlicher Bestätigung.
        Für Sprache, Geräte und automatische Aktionen gelten zusätzliche persönliche Freigaben.</p>
     <label>Projektstufe<select id="projectLevel"></select></label>
     <label class="areaFilter">Werkzeuge filtern<input id="capFilter" type="search" autocomplete="off" placeholder="z. B. Licht"></label>
     <div id="caps" class="capgrid"></div><small class="emptyHint" role="status">Kein Werkzeug für diesen Filter.</small>
     <p>Es gilt die niedrigste Grenze. Stufe 3 erlaubt neue rücknehmbare Berichte. Stufe 4 erlaubt zusätzlich die automatische Werkzeugwahl sowie die Wiederaufnahme nach Neustart. Veröffentlichungen, das Ersetzen von Dateien und ausführbare Skills brauchen weiterhin deine Bestätigung.</p>
-    <label>Lokaler Anmeldecode<input id="ownerCode" type="password" autocomplete="off" maxlength="64"></label>
+    <label><span data-local-confirm>Lokaler Anmeldecode</span><input id="ownerCode" type="password" autocomplete="off" maxlength="64"></label>
     <button id="applyCaps" class="primary">Grenzen prüfen</button>
     <button id="discardCaps" hidden>Änderungen an Grenzen verwerfen</button>
   </section>
@@ -2167,7 +2167,7 @@
       <small>Externe Angaben können fehlen oder verzögert sein. Prüfe für Warnungen und Fahrten die amtliche Quelle oder den Betreiber.</small>
     </div>
     <div class="row">
-      <label>Lokaler Anmeldecode<input id="siteCode" type="password" maxlength="200" autocomplete="off"></label>
+      <label><span data-local-confirm>Lokaler Anmeldecode</span><input id="siteCode" type="password" maxlength="200" autocomplete="off"></label>
       <button id="siteConfigure" hidden>Standort lokal einrichten</button>
       <button id="siteEdit">Standort bearbeiten</button>
       <button id="siteDelete">Standort löschen</button>
@@ -2232,7 +2232,7 @@
       <p id="siteScope" role="status"></p>
       <div class="row"><button id="siteSave" type="button" class="primary">Standort speichern</button>
         <button id="siteCancel" type="button">Verwerfen</button></div>
-      <small>Zum Speichern oben den lokalen Anmeldecode eingeben. Bei Änderungen der Projektrechte endet die Freigabe.</small>
+      <small>Zum Speichern oben den Bestätigungscode eingeben. Bei Änderungen der Projektrechte endet die Freigabe.</small>
     </form>
   </section>
   <section id="power" hidden>
@@ -2251,9 +2251,9 @@
         <p id="learnProtection">Privatmodus, Notstopp und gesperrte Eingänge verhindern die jeweilige Erfassung.
           Mikrofone, Werkzeug- und Modellrechte sowie das persönliche Langzeitgedächtnis bleiben unverändert.
           Der Modellvergleich im Leerlauf braucht eigene Rechte.</p>
-        <p id="learnAdminHint" hidden>Zur Verwaltung auf jeder Projektstufe mit dem B1-Anmeldecode
-          als Systemadministrator anmelden. Nach einem Neuladen geht das unter Verwaltung → Geräte als Admin.</p>
-        <label id="learnAuth">Lokaler Anmeldecode<input id="learnCode" type="password" autocomplete="off"></label>
+        <p id="learnAdminHint" hidden>Unter Verwaltung → Adminzugang mit B1-Anmeldecode oder bestätigter persönlicher Admin-PIN
+          anmelden. Damit kannst du den Lernmodus auf jeder Projektstufe verwalten.</p>
+        <label id="learnAuth"><span data-local-confirm>Lokaler Anmeldecode</span><input id="learnCode" type="password" autocomplete="off"></label>
         <button id="learnSystem" type="button" hidden></button>
         <button id="learnSystemExpand" type="button" hidden>Auf alle Projektstufen erweitern …</button>
         <button id="learnSystemReport" type="button" hidden>Projektauswertung mit Code öffnen</button>
@@ -2326,7 +2326,7 @@
         <label>Geprüftes Textbeispiel <span id="learnWhich"></span>
           <textarea id="learnExample" maxlength="200" rows="2"></textarea></label>
         <label><input id="learnReviewed" type="checkbox"> Ich habe alle persönlichen Angaben und Geheimnisse entfernt.</label>
-        <button id="learnSave">Mit Anmeldecode speichern</button>
+        <button id="learnSave">Mit Code speichern</button>
       </div>
       <div id="learnExamples"></div>
     </details>
@@ -2341,7 +2341,7 @@
           <small id="aiVoiceReady">Die Sprachanalyse nutzt nur eine bereits aktive GPU. Ruht die GPU, antwortet der Kurzchat. Das gilt auch bei fest gewählter Analyse.</small>
         </div>
         <small>Stimmrechte und Projektgrenzen gelten weiterhin. Bei Ressourcenmangel wechselt der Kurzdialog zur CPU. Logik und Zielauswahl haben eigene Prüfungen.</small>
-        <label>Lokaler Anmeldecode<input id="aiCode" type="password" maxlength="64" autocomplete="off"></label>
+        <label><span data-local-confirm>Lokaler Anmeldecode</span><input id="aiCode" type="password" maxlength="64" autocomplete="off"></label>
         <div class="row"><button id="aiSave" type="button" class="primary" aria-describedby="aiSaveReason">Auswahl prüfen</button>
           <button id="aiRetest" type="button" aria-describedby="aiRetestReason aiRetestScope">Alle Modelle neu messen</button></div>
         <small id="aiSaveReason" role="status"></small>
@@ -2541,7 +2541,7 @@
     <button id="personalUnlock" type="button" class="primary" hidden>Entsperren</button>
     <button id="personalLock" type="button" hidden>Jetzt sperren</button>
   </div>
-  <small>Stufe 4 ist Admin. Ohne Systemzugang öffnest du mit deinem persönlichen Code auch die Gerätebedienung für 15 Minuten. Einen aktiven Systemzugang sperrst du separat unter Verwaltung.</small>
+  <small>Wenn du dich mit der PIN eines bestätigten Adminprofils der Stufe 4 entsperrst, erhältst du auch 15 Minuten Systemverwaltung. Das umfasst Geräte, Nutzerrechte und die Dialogerfassung für ganz B1. Einen bestehenden Zugang über B1-Anmeldecode sperrst du separat unter Verwaltung.</small>
   <small>Gib den persönlichen Code nur in den vorgesehenen Feldern ein. Tippe eindeutige Befehle im Chat mit Modellwahl „Automatisch“ selbst ein. Eingefügter Text erhält keine persönliche Freigabe.</small>
   <small>Nach 15 Minuten ohne Eingabe, bei Abmeldung oder Projektwechsel sperrt JARVIS den Zugang.</small>
 </dialog>
@@ -2578,7 +2578,7 @@
     <button id="voiceMeasure">Messwerte aktualisieren</button>
   </details>
   <section class="card" id="voiceOwner">
-    <label>Lokaler Anmeldecode<input id="voiceCode" type="password" maxlength="128" autocomplete="off"></label>
+    <label><span data-local-confirm>Lokaler Anmeldecode</span><input id="voiceCode" type="password" maxlength="128" autocomplete="off"></label>
     <small>Den Code am B1 eintippen. Jede Freigabe und jede Änderung benötigt ihn erneut.</small>
     <strong>Spracheingänge für dieses Projekt</strong>
     <small>Wähle die Eingänge für die nächste Aktivierung. Die Rechte jeder erkannten Person gelten an allen aktiven Eingängen. Kameras und Raumterminals benötigen weiterhin eine aktive Verbindung.</small>
@@ -2612,7 +2612,7 @@
       Das zusätzliche Recht für B1-Einstellungen auf Stufe 4 erlaubt Änderungen für ganz B1.
       Sag zum Beispiel „Stelle die Lautstärke auf 70 Prozent“ und bestätige in einer neuen Aufnahme.
       Auch das Stoppen des Lernmodus im Projekt ist damit möglich. Der Start und Änderungen der
-      Modellwahl oder Sprachoptimierung erfordern den Anmeldecode am Bildschirm.</p>
+      Modellwahl oder Sprachoptimierung erfordern deine Bestätigung am Bildschirm.</p>
     <div id="voiceFaces"></div>
     <small>Raumauskünfte setzen eine freigegebene Kamera voraus. „Gesicht zusätzlich prüfen“ sperrt Befehle dieses Profils an der jeweiligen Kamera, bis du unter Projekte → Räume die Referenz eingerichtet hast. Beim Entfernen des letzten Gesichtshäkchens wird die Referenz gelöscht.</small>
     <small>0 sperrt das Profil. Stufe 1 erlaubt Fragen. Ab Stufe 2 kannst du Timer, ab 3 Lesezugriffe und Aufgabenentwürfe, ab 4 Lichtentwürfe und manuelle PTZ-Impulse im selben Raum freigeben. Persönliche Ausnahmen von Werkzeuggrenzen für direkte Befehle bestätigst du gesondert im gespeicherten Administratorprofil.</small>
@@ -2668,7 +2668,7 @@
     <button value="no" autofocus>Abbrechen</button><button value="yes" class="primary">Bestätigen</button>
   </form>
 </dialog>
-<dialog id="confirm" aria-labelledby="confirmTitle" aria-describedby="preview"><small class="consentStamp">JARVIS · B1</small><h2 id="confirmTitle"></h2><p id="preview"></p><img id="invPreview" alt="Bereinigtes Artikelbild" hidden><label id="stepUp" hidden>Lokaler Anmeldecode<input type="password" id="extraCode" autocomplete="off"></label><form method="dialog" class="bar"><button value="no">Zurück</button><button value="yes" class="primary">Bestätigen</button></form></dialog>
+<dialog id="confirm" aria-labelledby="confirmTitle" aria-describedby="preview"><small class="consentStamp">JARVIS · B1</small><h2 id="confirmTitle"></h2><p id="preview"></p><img id="invPreview" alt="Bereinigtes Artikelbild" hidden><label id="stepUp" hidden><span data-local-confirm>Lokaler Anmeldecode</span><input type="password" id="extraCode" autocomplete="off"></label><form method="dialog" class="bar"><button value="no">Zurück</button><button value="yes" class="primary">Bestätigen</button></form></dialog>
 <aside id="deviceNotice" hidden aria-label="Neue Geräte im Heimnetz">
   <div><small>JARVIS &nbsp; / &nbsp; HEIMNETZ</small><strong id="deviceNoticeText" role="status"></strong></div>
   <button type="button" id="deviceNoticeShow">Ansehen</button><button type="button" id="deviceNoticeDismiss" aria-label="Gerätemeldung schließen">×</button>

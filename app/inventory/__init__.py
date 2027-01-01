@@ -137,7 +137,7 @@ class Inventory:
     def level(self, p):
         if self.d.front.remote or self.d.initiative.private(p):
             return 0
-        return min(self.d.policy.limit(p, tool) for tool in ("inventory", "memory"))
+        return min(self.d.policy.manual_limit(p, tool) for tool in ("inventory", "memory"))
 
     def ensure(self, p, n, s=None):
         if self.level(p) < n or s is not None and (
@@ -220,7 +220,7 @@ class Inventory:
             row["grants"] = grants.get(row["id"], {})
             row["publicGrants"] = public.get(row["id"],[])
         nodes, rev = [], 0
-        if self.d.partner.enabled and self.d.policy.limit(p, "partner") >= 2 and level >= 2:
+        if self.d.partner.enabled and self.d.policy.manual_limit(p, "partner") >= 2 and level >= 2:
             rev, rows = twin.read(self.db, p)
             links = self.links(p)
             active = {r["id"] for r in items if not r["archived"]}

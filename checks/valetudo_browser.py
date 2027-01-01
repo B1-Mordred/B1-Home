@@ -442,7 +442,7 @@ class Browser(baseline.Browser):
                     await confirm("Roboter binden")
                     await page.wait_for_selector('#vacVitals:has-text("90 %")')
                     notice = page.locator("#vacNotice")
-                    await expect(notice).to_contain_text("Geräte als Admin")
+                    await expect(notice).to_contain_text("Adminzugang")
                     await expect(notice).to_contain_text("diesen Browser")
                     await expect(notice).to_be_visible()
                     self.assertTrue(await page.is_disabled('[data-vac="start"]'))

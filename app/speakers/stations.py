@@ -8,7 +8,7 @@ import time
 
 import aiohttp
 
-from .. import authority
+from .. import authority, device_admin
 from ..cameras import hub as cameras, policy, situations
 from . import inputs
 from .profiles import MODEL
@@ -153,6 +153,7 @@ class Stations:
             raise ValueError()
         if h.local(sid) != p or serial != h.serial:
             raise ValueError()
+        device_admin.recheck(h.front, data)
         self.check_policy(grant)
         h.lock()
         h.front.rooms.revoke()

@@ -71,7 +71,7 @@ window.dimensionUI=({sendAction,show,download})=>{
     project=s.project;rev=s.partner.rev;
     $("measureProject").textContent=project;
     const paths=new Set(s.partner.rows.filter(r=>r.unit==="mm"&&/ · X$/.test(r.name)&&r.path).map(r=>r.path));
-    if($("dimensionNav").hidden||s.policy.tools.cad<2||s.policy.tools.files<2){
+    if($("dimensionNav").hidden||!s.deviceAdmin?.system&&(s.policy.tools.cad<2||s.policy.tools.files<2)){
       viewState($("measureInfo"),"Für den Vergleich benötigen Werkstatt, Gedächtnis, CAD und Dateien mindestens Stufe 2.","empty");
     }else if(!paths.size){
       viewState($("measureInfo"),"Lies im Projektzwilling die Maße einer B1-Baugruppe ein. Hier vergleichst du sie mit den Sollwerten deines Projekts.","empty");

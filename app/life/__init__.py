@@ -210,6 +210,7 @@ class Life:
         return dict(
             state,
             level=self.level(p),
+            followLevel=self.level(p, "initiative", "habits", "plan"),
             policyEpoch=self.w.epoch(p),
             planEdit=self.level(p, "plan") >= 2,
             devices=devices,

@@ -414,7 +414,7 @@ window.cinemaUI=(()=>{
     $("cinemaAccessHint").hidden=targets.some(t=>t.type!=="browser");
     $("cinemaAccessHint").textContent=deviceAccess.active()?
       "Adminzugang aktiv. Kein weiteres Abspielgerät verfügbar. Kopplung, Projekt und Verbindung prüfen.":
-      "Kopplung und Bibliothekszugriff allein erlauben keine Wiedergabe auf einem Fernseher. Wähle „Geräte als Admin“ oder erteile eine eigene Bedienfreigabe für diesen Browser und das aktuelle Projekt.";
+      "Kopplung und Bibliothekszugriff allein erlauben keine Wiedergabe auf einem Fernseher. Wähle „Adminzugang“ oder erteile eine eigene Bedienfreigabe für diesen Browser und das aktuelle Projekt.";
     $("cinemaTarget").replaceChildren(...targets.map(t=>new Option([t.display||t.name,t.room,t.note].filter(Boolean).join(" · "),t.id)));
     if(targets.some(t=>t.id===old))$("cinemaTarget").value=old;
     $("cinemaSource").replaceChildren(new Option("Alle Quellen",""),...data.sources.map(s=>new Option(s.name,s.id)));

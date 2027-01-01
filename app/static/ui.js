@@ -16,53 +16,59 @@ function error(e) { if(e.name!=="AbortError") $("alerts").textContent=e.message;
 // device administration. Background chat, speech and terminal requests never
 // receive the confirmation of the person using this tab.
 const deviceAccess=(()=>{
-  let proof="",project="",system=false,timer,selectionVersion=0;
+  let proof="",project="",system=false,personal=false,timer;
+  const credential=()=>personal?"Eigene Admin-PIN oder B1-Anmeldecode":"Lokaler Anmeldecode";
   const display=()=>{
-    const name=system?"Systemadministrator":"Geräte-Admin";
+    for(const caption of document.querySelectorAll("[data-local-confirm]")){
+      caption.textContent=credential();
+      const field=caption.nextElementSibling;
+      if(field?.type==="password")field.value="";
+    }
+    const name=system?"Systemadministrator":"Adminzugang";
     $("manageAdminLock").hidden=!proof;
     $("manageAdminLock").textContent=system?"Systemadministrator · Sperren":"Adminzugang beenden";
     $("manageOpen").toggleAttribute("data-admin",!!proof);
     $("manageOpen").title=proof?name+" · Verwaltung und Sperren":"Verwaltung";
   };
-  const clear=(invalidate=false,fromStatus=false)=>{
-    if(!fromStatus)selectionVersion++;
+  const clear=(invalidate=false)=>{
     const wasOpen=!!proof;
     if(system)window.dialogLearning?.adminEnded();
     clearTimeout(timer);
     proof=project="";
-    system=false;
+    system=personal=false;
     $("deviceAdminPin").value=$("systemCode").value="";
     display();
     if(wasOpen){
       statusRevision++;
-      if(invalidate)window.onDeviceAccessLost?.();
+      if(invalidate){
+        const dialog=$("confirm");
+        if(dialog.open&&dialog.hasAttribute("data-admin-confirm")){
+          dialog.close("no");
+          $("extraCode").value="";
+          $("preview").textContent="";
+          $("stepUp").hidden=true;
+          $("alerts").textContent="Adminzugang beendet. Bitte die Vorschau erneut öffnen.";
+        }
+        window.voiceUI?.adminEnded();
+        window.onDeviceAccessLost?.();
+      }
     }
   };
   function accept(grant){
     if(!active||!grant||!grant.project||grant.project!==settingsProject||!Number.isInteger(grant.seconds)||
-       grant.seconds<1||grant.seconds>(grant.system===true?43200:900)||
+       grant.seconds<1||grant.seconds>(grant.system===true&&!grant.personal?43200:900)||
        !/^[a-f0-9]{64}$/.test(grant.proof))throw new Error("Adminzugang erneut prüfen.");
     clear();
     statusRevision++;
     project=grant.project;
     proof=grant.proof;
     system=grant.system===true;
+    personal=grant.personal===true;
     display();
     timer=setTimeout(()=>{clear(true);refresh();},grant.seconds*1000);
   }
   function status(state){
-    if(proof&&(!state?.active||state.project!==project||!!state.system!==system))clear(true,true);
-  }
-  function pinSwitch(){
-    if(!proof||system)return null;
-    // A poll may report the end of the PIN before the setup reply arrives.
-    // Always drop the old controls. A lock, timeout or new login cancels the destination too.
-    const mark=selectionVersion;
-    return ()=>{
-      if(mark!==selectionVersion)return false;
-      clear(true);
-      return true;
-    };
+    if(proof&&(!state?.active||state.project!==project||!!state.system!==system||!!state.personal!==personal))clear(true);
   }
   function scope(p){
     if(proof&&p!==project)clear(true);
@@ -70,14 +76,17 @@ const deviceAccess=(()=>{
   function forRequest(path,body){
     return proof&&project===settingsProject&&
       (/^(status|desk|rooms|cinema)([?]|$)/.test(path)||/^cinema[/]art[/][a-zA-Z0-9_-]+[/][a-zA-Z0-9_-]+$/.test(path)||
-       system&&path==="reset"||
-       system&&path==="knowledge"&&body?.action==="settings"&&!body.private||
-       system&&path==="speakers"&&["list","speechLevel"].includes(body?.action))?proof:"";
+       system&&!personal&&path==="reset"||
+       system&&!personal&&path==="knowledge"&&body?.action==="settings"&&!body.private||
+       system&&path==="knowledge"&&["add","forget","wipe","forgetSkill","pause","rollback","resume","confirm"].includes(body?.action)||
+       system&&path==="speakers"&&["list","speechLevel","speechReset","speechRoom","inbox","collect",
+         "direct","personalCode","stations","join","legacy","remove","update","arm","remember",
+         "benchmark","speechCompare","begin","save"].includes(body?.action))?proof:"";
   }
   function controlHint(target,cap=4,minimum=0){
     if(cap<minimum)return "Gerätegrenze "+cap+". Zum Bedienen ist mindestens Stufe "+minimum+" nötig.";
     if(proof)return "Zuordnung und Verbindung des Geräts prüfen.";
-    return "„Geräte als Admin“ öffnen oder diesen Browser für "+target+" freigeben.";
+    return "„Adminzugang“ öffnen oder diesen Browser für "+target+" freigeben.";
   }
   async function lock(){
     const held=proof;
@@ -95,7 +104,7 @@ const deviceAccess=(()=>{
       body:JSON.stringify({action:"endDevices"})}).catch(()=>{});
   });
   $("manageAdminLock").onclick=()=>lock().catch(error);
-  return {accept,clear,status,scope,lock,pinSwitch,forRequest,controlHint,active:()=>!!proof,system:()=>system};
+  return {accept,clear,status,scope,lock,forRequest,controlHint,credential,active:()=>!!proof,system:()=>system,personal:()=>personal};
 })();
 async function api(path, body, signal, headers={}) {
   const session=noteSession;
@@ -628,7 +637,7 @@ function openSetting(target){
         const id=target.proposal?.startsWith("voice/")?"aiVoice":"aiDialog";
         if(/^(voice|dialog)\/(auto|analysis|fast)$/.test(target.proposal||"")){
           $(id).value=target.proposal.split("/")[1];
-          $("aiLimit").textContent="Vorschlag. Bitte prüfen und mit Anmeldecode speichern.";
+          $("aiLimit").textContent="Vorschlag. Bitte prüfen und mit Code speichern.";
         }
         focus($(id));
       }else if(target.topic==="learning"){
@@ -794,7 +803,8 @@ async function notes(background=false){
 document.addEventListener("visibilitychange",()=>{
   if(active&&!document.hidden)notes();
 });
-function openConfirmation(dialog){
+function openConfirmation(dialog,admin=false){
+  dialog.toggleAttribute("data-admin-confirm",admin&&deviceAccess.active());
   dialog.returnValue="no";
   dialog.showModal();
   // showModal may scroll to the first form control, especially on narrow screens.
@@ -1257,9 +1267,9 @@ function memoryError(message){
   alert.scrollIntoView({block:"center",behavior:"instant"});
 }
 async function changeMemory(data){
-  const view=libraryEpoch,action=++memoryAction;
+  const view=libraryEpoch,action=++memoryAction,proof=deviceAccess.forRequest("knowledge",data);
   const expected=settingsBase;
-  const valid=()=>active&&$("library").open&&view===libraryEpoch&&action===memoryAction;
+  const valid=()=>active&&$("library").open&&view===libraryEpoch&&action===memoryAction&&proof===deviceAccess.forRequest("knowledge",data);
   if(!valid()||!expected||$("mindcontents").hidden)return;
   try{
     const preview=await (await api("knowledge",{...data,expected})).json();
@@ -1267,7 +1277,7 @@ async function changeMemory(data){
     $("preview").textContent=preview.label;
     $("confirmTitle").textContent="Änderung bestätigen?";
     $("stepUp").hidden=!preview.sensitive;$("extraCode").value="";
-    const dlg=$("confirm");openConfirmation(dlg);
+    const dlg=$("confirm");openConfirmation(dlg,true);
     dlg.onclose=async()=>{
       const code=preview.sensitive?$("extraCode").value:undefined;
       $("stepUp").hidden=true;$("extraCode").value="";

@@ -297,8 +297,10 @@ class Vacuums:
             raise ValueError()
         job = self.jobs.get(dev)
         rule = self.arms.get(dev)
-        if self.level(p, r):
-            data["survey"] = dict(self.survey.state(r, view), level=self.level(p, r))
+        level = self.level(p, r, session=s)
+        if level:
+            data["survey"] = dict(self.survey.state(r, view), level=level,
+                                  canTrack=self.level(p, r) >= 2)
         for key in ("basis", "seq", "connection", "continuity", "surveyRun", "surveyRooms",
                     "volumeBasis", "volumeChanges"):
             view.pop(key, None)

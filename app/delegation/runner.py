@@ -204,7 +204,7 @@ class Runner:
             self.db.execute(f"DELETE FROM {t} WHERE project=?", (p,))
         self.db.execute("DELETE FROM alerts WHERE project=? AND title='Kontrollzentrum'", (p,))
 
-    def require(self, p, q, draft=False):
+    def require(self, p, q, draft=False, *, copy=False):
         if (
             not self.enabled
             or self.d.policy.stopped
@@ -215,8 +215,10 @@ class Runner:
         level = 1 if draft else q["cap"]
         if not draft and (level < 2 or level >= 3 and not (self.d.automation and self.d.writes)):
             raise ValueError()
+        confirmed_copy = copy and q["cap"] == 2 and q["kind"] != "routine"
+        require = self.d.policy.manual_require if draft or confirmed_copy else self.d.policy.require
         for k in tools(q):
-            self.d.policy.require(p, k, level)
+            require(p, k, level)
         if q["kind"] == "routine":
             from ..partner import practice
 
@@ -312,8 +314,8 @@ class Runner:
         def recheck(written=False):
             stamp = int(time.time())
             if manual:
-                self.require(p, q)
-                self.d.policy.require(p, "files", 2)
+                self.require(p, q, copy=True)
+                self.d.policy.manual_require(p, "files", 2)
                 if (
                     q["due"] <= stamp
                     or self.pressure(q, stamp, True, written)

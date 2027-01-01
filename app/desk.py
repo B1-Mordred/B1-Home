@@ -7,7 +7,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import secrets
-from . import storage, model_status, model_control, public_lookup
+from . import storage, model_status, model_control, public_lookup, manual
 from .flows import SuggestionError
 from .initiative import Initiative
 from .delegation import Board
@@ -203,13 +203,16 @@ class Desk:
             await asyncio.gather(*tasks,return_exceptions=True)
 
     async def scan(self,p,limit=15):
-        self.policy.require(p,"files")
+        self.policy.manual_require(p,"files")
         async with self.scanning:
             epoch=self.shelf.epoch(p)
-            changes=await self.shelf.scan(p,limit)
-            if not epoch or self.shelf.epoch(p)!=epoch or self.policy.limit(p,"files")<2:
+            if manual.active(self.policy, p):
+                changes=await self.shelf.scan(p,limit,operator=lambda: manual.active(self.policy, p))
+            else:
+                changes=await self.shelf.scan(p,limit)
+            if not epoch or self.shelf.epoch(p)!=epoch or self.policy.manual_limit(p,"files")<2:
                 return []
-            if changes and self.automation and self.policy.limit(p,"rules")>=2:
+            if changes and self.automation and min(self.policy.limit(p,t) for t in ("files","rules"))>=2:
                 self.schedule.event(p,agenda.FILE_EVENT)
                 self.schedule.notify(p,"Projektordner geändert",", ".join(changes[:8]))
             return changes
@@ -501,8 +504,8 @@ class Desk:
         return device_admin.system(self, p, s) or self.owner_setup_eligible(p, s)
 
     def device_setup_eligible(self, p, s):
-        """Device paths only. Non-device owner actions retain their original ceilings."""
-        return bool(self.device_admin(p, s) or self.owner_setup_eligible(p, s))
+        """Both verified administrators and the existing short owner setup."""
+        return self.manual_setup_eligible(p, s)
 
     def device_setup(self,p,s):
         grant=s.get("deviceGrant") if s else None
@@ -521,10 +524,8 @@ class Desk:
                 f"Als bestätigter Admin kannst du das Gerät bis Stufe {cap} von Hand bedienen.")
 
     def device_rights_setup(self, p, s):
-        """A personal device PIN never substitutes for the owner's code."""
-        if not self.device_setup(p, s):
-            return False
-        return s.get("deviceAdmin") is None or device_admin.system(self, p, s)
+        """Grant management is manual. Adding rights still requires confirmation."""
+        return self.device_setup(p, s)
 
     def device_setup_status(self,p,s):
         if not self.device_setup_eligible(p,s):
@@ -634,7 +635,7 @@ class Desk:
         return True
 
     def recipe(self,p,data):
-        self.policy.require(p,"files")
+        self.policy.manual_require(p,"files")
         path=data["path"]
         ext=workspace.check(path)
         op=data.get("app","text")
@@ -643,10 +644,10 @@ class Desk:
             raise ValueError("Unzulässige Kombination")
         ident=data.get("program")
         if ident:
-            self.policy.require(p,"python")
+            self.policy.manual_require(p,"python")
             programs.authorize(self.db,p,ident,"plans")
             if data.get("auto") is True:
-                self.policy.require(p,"python",4)
+                self.policy.manual_require(p,"python",4)
                 programs.authorize(self.db,p,ident,"auto")
         if ident and (not self.python or programs.get(self.db,p,ident)["status"]!="aktiv"):
             raise ValueError()
@@ -700,7 +701,8 @@ class Desk:
 
     def save_result(self,p,ident,fmt,automatic=False,expected=None):
         row=self.plan.get(p,ident)
-        self.policy.require(p,"files",3 if automatic else 2,row["cap"])
+        require = self.policy.require if automatic else self.policy.manual_require
+        require(p,"files",3 if automatic else 2,row["cap"])
         if (row["artifact"] or not self.writes or automatic and
                 (row["epoch"]!=self.policy.view(p)["epoch"] or not row["review"].startswith("ok · ")
                  or row["format"]!=fmt or row["status"]!="Abgeschlossen" or not self.automation)):
@@ -999,7 +1001,7 @@ class Desk:
                 payload.update(path=row["artifact"],sha=row["digest"])
                 detail="Unveränderte Ausgabe entfernen · "+row["artifact"]
             else:
-                self.policy.require(p,"files",2,row["cap"])
+                self.policy.manual_require(p,"files",2,row["cap"])
                 blob=self.output(p,ident,data["format"])
                 payload.update(format=data["format"],sha=workspace.digest(blob))
                 detail=f"Neue {data['format']}-Datei im Projektordner Ergebnisse · {len(blob)} Byte\n"+row["result"]
@@ -1016,6 +1018,17 @@ class Desk:
         token=secrets.token_hex(20)
         s["deskPending"]=(p,token,time.monotonic()+90,action,payload,self.revision.get(p,0))
         return {"token":token,"preview":p+"\n"+detail}
+
+    async def test_program(self, p, ident):
+        operator = manual.session(self, p)
+        if not operator:
+            return await programs.test(self.db,p,ident)
+
+        def verify():
+            if not manual.active(self.policy, p):
+                raise authority.Denied("Adminzugang beendet. Bitte erneut prüfen.")
+
+        return await programs.test(self.db,p,ident,verify=verify)
 
     async def confirm(self,p,s,data):
         saved=s.pop("deskPending",None)
@@ -1170,8 +1183,8 @@ class Desk:
             if programs.get(self.db,p,ident)["status"]!=a["status"]:
                 raise ValueError()
             if action=="activate":
-                await programs.test(self.db,p,ident)
-            self.policy.require(p,"python")
+                await self.test_program(p,ident)
+            self.policy.manual_require(p,"python")
             programs.change(self.db,p,ident,action)
         elif action=="timer":
             self.schedule.add(p,a)
@@ -1261,17 +1274,28 @@ class Desk:
     async def dispatch(self, p, s, a):
         selected = self.device_admin(p, s)
         previous = s.get("deskPending")
-        reply = await self._dispatch(p, s, a)
+        direct = manual.direct(s, selected, a)
+        with manual.controls(self, p, s, direct=direct):
+            reply = await self._dispatch(p, s, a)
+            if direct and self.device_admin(p, s) is not selected:
+                # These completed writes deliberately reset every project
+                # conversation, including the operator. Return just a receipt.
+                if (a["action"] == "confirm" and previous and previous[3] == "partner"
+                        and previous[4]["op"] in {"remember", "forget", "erase"}
+                        and not s.get("deviceAdmin")):
+                    return {"text": "Bestätigt. Bitte die Verwaltung erneut öffnen."}
+                if s.get("deskPending") is not previous:
+                    s.pop("deskPending", None)
+                raise authority.Denied("Adminzugang beendet. Bitte erneut prüfen.")
         pending = s.get("deskPending")
-        if pending is not previous and (device_admin.device_preview(pending)
-                                        or isinstance(selected, device_admin.SystemAdmin)
-                                        and device_admin.settings_preview(pending)):
+        if pending and pending is not previous and (device_admin.device_preview(pending)
+                or selected and (direct or device_admin.settings_preview(pending))):
             s.pop("adminPreview", None)
             if selected:
                 if self.device_admin(p, s) is not selected:
                     s.pop("deskPending", None)
                     raise authority.Denied("Adminzugang beendet. Bitte erneut prüfen.")
-                s["adminPreview"] = (pending, selected)
+                s["adminPreview"] = (pending, selected, direct)
         return reply
 
     async def _dispatch(self,p,s,a):
@@ -1379,9 +1403,9 @@ class Desk:
                 self.initiative.remember(p,"comparison")
             return result
         if op=="report":
-            self.policy.require(p,"research",2)
+            self.policy.manual_require(p,"research",2)
             result=await webreports.report(self.front,public_lookup.term(a["term"],p))
-            self.policy.require(p,"research",2)
+            self.policy.manual_require(p,"research",2)
             return result
         if op=="download":
             return {"blob":base64.b64encode(self.output(p,ident,a["format"])).decode()}
@@ -1440,16 +1464,32 @@ class Desk:
                 goal=cap(a["goal"],500)
                 if not memory.safe(goal) or shelf.SENSITIVE.search(a.get("sample","")):
                     raise ValueError()
-                spec=await self.plan.design(goal)
-                self.policy.check(p,"design")
+                # A manual draft can use deterministic blocks without enabling inference.
+                if self.policy.limit(p,"python") >= 1:
+                    spec=await self.plan.design(goal)
+                else:
+                    spec=programs.validate(programs.rules(goal))
+                self.policy.check(p,"design",manual=True)
                 ident=programs.draft(self.db,p,cap(a["name"],48),spec,a.get("sample",""),a.get("expected"))
             if op=="run":
                 return {"text":await programs.apply(self.db,p,ident,a["body"])}
-            row=await programs.test(self.db,p,ident)
+            row=await self.test_program(p,ident)
             return {"text":str(row["tests"])+" Tests bestanden. Freigabe erforderlich."}
         return self.preview(p,s,a)
 
-    async def api(self,req,s):
+    async def api(self, req, s):
+        # A read of the operator's workspace must not change the stored policy
+        # or the capabilities of a chat/voice request sharing the session.
+        if req.method == "GET":
+            project = s["project"]
+            with manual.controls(self, project, s) as grant:
+                response = await self._api(req, s)
+                if grant and self.device_admin(project, s) is not grant:
+                    return fail(403, "Adminzugang beendet. Bitte erneut prüfen.")
+                return response
+        return await self._api(req, s)
+
+    async def _api(self,req,s):
         if req.method=="POST" and s["private"] and not self.front.remote:
             data=await req.json()
             if isinstance(data,dict) and data.get("action")=="emergency":
@@ -1509,6 +1549,15 @@ class Desk:
         data=await req.clone(client_max_size=12*1024*1024).json()
         if not isinstance(data,dict):
             raise ValueError()
+        if data.get("project") == p:
+            try:
+                if data.get("action") in ("confirm", "dialogLearning", "deviceSetup", "deviceRights",
+                                           "stationDecision", "location"):
+                    await device_admin.confirm_pin(self, p, s, data)
+                elif data.get("action") == "mission" and data.get("verb") in ("watchDetail", "watchRead"):
+                    await device_admin.confirm_pin(self, p, s, data.get("value"))
+            except ERRORS:
+                return fail(403, "Eigene Admin-PIN und Freigabe prüfen. Nach fünf Fehlversuchen fünf Minuten warten.")
         if data.get("action")=="dialogLearning":
             try:
                 return self.dialog_learning.response(req,p,s,data)

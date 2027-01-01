@@ -23,7 +23,7 @@ def edges(d,p,links,*,inventory=False,world=False,files=False):
     out=[]
     for r in links:
         if r.get("doc"):
-            if not files or not d.policy.limit(p,"files") or not d.shelf.epoch(p):
+            if not files or not d.policy.manual_limit(p,"files") or not d.shelf.epoch(p):
                 continue
             doc=d.db.execute("SELECT hash FROM docs WHERE project=? AND name=? AND state='bereit'",
                              (p,r["doc"]["name"])).fetchone()
@@ -55,7 +55,7 @@ def edges(d,p,links,*,inventory=False,world=False,files=False):
         for r in model.graph(d,p)["edges"][:300]:
             out.append(edge(r["subject"],r["relation"],r["value"],r["origin"],"world",
                             r["confidence"],r["stamp"],r.get("expires",0)))
-    if files and d.policy.limit(p,"files") and d.shelf.epoch(p):
+    if files and d.policy.manual_limit(p,"files") and d.shelf.epoch(p):
         for a,b,c,name in d.db.execute("""SELECT e.subject,e.relation,e.object,d.name FROM edges e
             JOIN parts t ON t.id=e.part JOIN docs d ON d.id=t.doc
             WHERE d.project=? AND d.stamp!='note' AND d.name NOT LIKE '@%' AND d.state='bereit' ORDER BY t.id DESC LIMIT 150""",(p,)):
@@ -94,7 +94,7 @@ def inspect(d,p,ident,doc):
     from ..inventory import catalog
     d.partner.ensure(p,2)
     d.inventory.ensure(p,2)
-    d.policy.require(p,"files",2)
+    d.policy.manual_require(p,"files",2)
     if not d.shelf.epoch(p):
         raise ValueError()
     docs={r["id"]:r for r in catalog.documents(d.inventory,p)}

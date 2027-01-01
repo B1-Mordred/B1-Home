@@ -88,6 +88,7 @@ class Codes:
         session = h.front.sessions[sid]
 
         def current():
+            device_admin.recheck(h.front, data)
             h.front.desk.require_owner_session(p, session)
             person = next((v for v in h.vault.profiles(p) if v.ident == ident), None)
             offer = self.offer(p, person)
@@ -152,10 +153,13 @@ class Codes:
                 continue
         return False
 
-    def binding(self, p, owner, station=None, *, devices=False):
+    def binding(self, p, owner, station=None, *, devices=False, operator=None):
         h = self.h
         h.front.desk.require_owner_session(p, owner)
-        if (not h.available or h.enrollment or not h.vault.protected or h.front.desk.initiative.private(p)
+        during_setup = (devices and operator is not None and h.enrollment
+                        and h.enrollment.get("operator") is operator
+                        and h.front.sessions.get(h.enrollment["sid"]) is owner)
+        if (not h.available or h.enrollment and not during_setup or not h.vault.protected or h.front.desk.initiative.private(p)
                 or h.front.desk.policy.stopped or "voice" in owner
                 or devices and (station is not None or owner is h.front.sessions.get("device"))
                 or not devices and h.front.desk.policy.limit(p, "speakers") != 4):
@@ -218,6 +222,33 @@ class Codes:
         state = self.status(p, holder, owner)
         return bool(state["unlocked"] and revision == state["revision"])
 
+    def begin_attempt(self):
+        now = time.monotonic()
+        while self.failures and now - self.failures[0] >= 300:
+            self.failures.popleft()
+        if len(self.failures) >= 5 or self.deriving.locked():
+            raise ValueError()
+        self.failures.append(now)
+
+    async def confirm_admin(self, p, owner, grant, value):
+        # The local B1 login code remains a separate choice. Only a value with
+        # the personal PIN format is handled by the shared PIN attempt limit.
+        try:
+            digits(value)
+        except ValueError:
+            return False
+        if hmac.compare_digest(value, self.h.front.login_key):
+            return False
+        grant.verify(self.h.front.desk, p, owner)
+        self.begin_attempt()
+        async with self.deriving:
+            _, _, matches = await self.derive(p, value)
+            grant.verify(self.h.front.desk, p, owner)
+            if matches != [grant.subject]:
+                raise ValueError()
+            self.failures.pop()
+            return True
+
     async def request(self, p, holder, owner, data):
         # A text identity is separate from the direct B1 login. Only a
         # successful replacement of the device grant can change that login.
@@ -244,12 +275,7 @@ class Codes:
             device_admin.end(holder)
         self.close(holder)
         binding = self.binding(p, owner, station, devices=only)
-        now = time.monotonic()
-        while self.failures and now - self.failures[0] >= 300:
-            self.failures.popleft()
-        if len(self.failures) >= 5 or self.deriving.locked():
-            raise ValueError()
-        self.failures.append(now)
+        self.begin_attempt()
         attempt = holder["personalAttempt"] = secrets.token_hex(16)
         async with self.deriving:
             _, _, matches = await self.derive(p, data["pin"])

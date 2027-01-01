@@ -89,7 +89,7 @@ class Board(Runner):
         )
 
     def overview(self, p):
-        self.d.policy.require(p, "delegation", 1)
+        self.d.policy.manual_require(p, "delegation", 1)
         rows = self.db.execute(
             "SELECT id,state,last,spec FROM mandates WHERE project=? ORDER BY id DESC LIMIT 40", (p,)
         ).fetchall()
@@ -249,7 +249,7 @@ class Board(Runner):
                 "Einstellungen, Aufträge, Lernvorlagen, Angaben und Verlauf entfernen. Ausgabedateien bleiben bestehen.",
                 None,
             )
-        self.d.policy.require(p, "delegation", 2)
+        self.d.policy.manual_require(p, "delegation", 2)
         if op == "create":
             if (
                 self.db.execute("SELECT COUNT(*) FROM mandates WHERE project=?", (p,)).fetchone()[0]
@@ -259,7 +259,7 @@ class Board(Runner):
             q, preview, result = self.build(p, a, now)
             return preview, (q, result)
         if op == "fact":
-            self.d.policy.require(p, "memory", 2)
+            self.d.policy.manual_require(p, "memory", 2)
             v = ev.make_fact(self.d, p, a)
             return " · ".join(v[1:]), v
         if op == "learn":
@@ -277,7 +277,7 @@ class Board(Runner):
             return dump(dict(row)) + "\nAbhängige Aufträge prüfen.", (table, i)
         if op == "undo":
             r = self.check_run(p, i)
-            self.d.policy.require(p, "files", 2)
+            self.d.policy.manual_require(p, "files", 2)
             changes = json.loads(r["files"])
             if (
                 not self.d.writes
@@ -305,7 +305,7 @@ class Board(Runner):
             raise ValueError()
         if op == "quiet":
             return msg + "Stille Hinweise nur bei Problemen.", row
-        self.require(p, q)
+        self.require(p, q, copy=op == "approve")
         source = ev.capture(self.d, p, q)
         if q["kind"] == "tests" and ev.fingerprint(source["signature"]["files"]) != q["pinned"]:
             raise ValueError()
@@ -331,7 +331,7 @@ class Board(Runner):
                 self.plan(p, row, source)
             ) + "\nAktueller Stand · " + ev.fingerprint(source["signature"]), row
         if op == "approve" and q["cap"] == 2 and row["state"] == "Prüfen" and self.d.writes:
-            self.d.policy.require(p, "files", 2)
+            self.d.policy.manual_require(p, "files", 2)
             result = self.plan(p, row, source)
             if result["issues"] or not window(q, now) or row["after"] > now:
                 raise ValueError()
@@ -365,7 +365,7 @@ class Board(Runner):
             self.teachable(p)
             return (lessons.begin if op == "begin" else lessons.show)(self.d, p, s, a)
         if op in ("detail", "impact", "report"):
-            self.d.policy.require(p, "delegation", 1)
+            self.d.policy.manual_require(p, "delegation", 1)
             if op == "report":
                 return dict(text=self.check_run(p, a["id"])["report"])
             i = pe.integer(a["id"], 1)
@@ -541,6 +541,6 @@ class Board(Runner):
     def draft(self, p, title, *, handoff=0, recipe=0):
         if not self.enabled or self.d.initiative.private(p) or self.d.front.remote:
             raise ValueError()
-        self.d.policy.require(p, "delegation", 1)
+        self.d.policy.manual_require(p, "delegation", 1)
         self.voices[p] = (time.monotonic() + 300, clean(title, 240), handoff, recipe)
         return "Entwurf für fünf Minuten unter Projekte → Kontrollzentrum. Quellen, Frist und Freigabe am Gerät prüfen."

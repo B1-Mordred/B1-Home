@@ -3,6 +3,7 @@
 import secrets
 import time
 
+from .. import manual
 from ..nodes import catalog as c
 
 CHANNEL = {"led": ("lux", "lux", "lx"), "fan": ("bme", "temperature", "°C")}
@@ -90,7 +91,11 @@ class Regulator:
 
     def check(self, p, q, *, dry=False, run=None, waiting=False):
         needed = 1 if dry else 4 if q["adaptive"] or q["standby"] else 3
-        self.w.require(p, needed, "regulation", "rules", "home", "nodes")
+        preview = dry and manual.active(self.w.d.policy, p)
+        if preview:
+            self.w.require(p, needed, "home", "nodes")
+        else:
+            self.w.require(p, needed, "regulation", "rules", "home", "nodes")
         if not self.h.enabled or not self.h.online or not self.w.d.automation:
             raise ValueError()
         if not run and not dry and p in self.runs:
@@ -108,7 +113,10 @@ class Regulator:
         part, measure, unit = CHANNEL[q["output"]]
         permissions = {}
         for dev, r in devices.items():
-            self.h.require(p, needed, r, "rules")
+            if preview:
+                self.h.require(p, needed, r)
+            else:
+                self.h.require(p, needed, r, "rules")
             if dev in q["outputs"] and not dry:
                 if run:
                     run["permits"][dev].check(r)

@@ -7,7 +7,7 @@ import os
 import secrets
 import time
 from pathlib import Path
-from .. import authority
+from .. import authority, manual
 from . import catalog as c, rpc, twin
 
 TABLES = ("node_rooms", "node_devices", "node_releases", "node_events")
@@ -150,7 +150,23 @@ class Home:
     def level(self, p, r=None, *tools):
         if not self.available(p):
             return 0
-        return min(self.d.policy.limit(p, t, r["cap"] if r else 4) for t in ("nodes", "home", *tools))
+        # Hardware limits and rules always use their own ceilings.
+        limit = self.d.policy.limit if "rules" in tools else self.d.policy.manual_limit
+        return min(limit(p, t, r["cap"] if r else 4) for t in ("nodes", "home", *tools))
+
+    def can_arm(self, p, r):
+        if self.level(p, r, "rules") < 3:
+            return False
+        try:
+            self.d.rights.automatic(p, "nodes", r)
+        except ValueError:
+            return False
+        return True
+
+    def recovery_allowed(self, p, r):
+        # Recovery is an automatic USB action after the manual installation.
+        return self.available(p) and all(self.d.policy.limit(p, tool, r["cap"]) >= 4
+                                          for tool in ("home", "nodes", "firmware"))
 
     def require(self, p, n, r=None, *tools):
         if self.level(p, r, *tools) < n or "rules" in tools and not self.d.automation:
@@ -286,9 +302,11 @@ class Home:
                         )
                     },
                     level=self.level(p, r),
+                    canArm=self.can_arm(p, r),
                     canSimulate=bool(setup and self.d.device_admin(p, setup) and r["cap"] >= 1),
                     control=self.d.rights.allowed(p, setup, "nodes", r),
                     firmwareLevel=self.level(p, r, "firmware"),
+                    canRecover=self.recovery_allowed(p, r),
                     flashBusy=bool(self.usb or dev in self.jobs or dev in self.trials or lease or r["rule"]),
                     versions=versions,
                     working=self.jobs.get(dev, ""),
@@ -544,7 +562,8 @@ class Home:
                     raise ValueError()
                 title += f"SHA-256 {m['sha']} · {m['size']} Byte\nBisherige Firmware wird überschrieben. USB verbunden lassen.\n"
                 if c.flag(a.get("recover", False)):
-                    self.require(p, 4, r, "firmware")
+                    if not self.recovery_allowed(p, r):
+                        raise ValueError("Für automatische Wiederherstellung ist Stufe 4 erforderlich.")
                     old = self.release(r, r["active"])
                     if old["version"] == m["version"] or not old["tested"]:
                         raise ValueError()
@@ -591,7 +610,8 @@ class Home:
     def proof(self, p, s, op, a, *, permit=None):
         text = self.validate(p, s, op, a, permit=permit)
         if op == "register":
-            text += self.d.device_limit_note(a["cap"], self.level(p))
+            effective = min(self.d.policy.limit(p, tool) for tool in ("home", "nodes"))
+            text += self.d.device_limit_note(a["cap"], effective)
         generation = (
             None
             if op in ("room", "dropRoom", "register", "commission", "probe")
@@ -710,7 +730,7 @@ class Home:
                     )
                 )
                 if op == "commission":
-                    self.job(self.get(p, dev), "build")
+                    self.job(self.get(p, dev), "build", session=s)
             else:
                 r = self.get(p, dev)
                 if op == "forget":
@@ -726,9 +746,9 @@ class Home:
                 elif op == "resume":
                     self.trial(r, r["active"], None)
                 elif op == "build":
-                    self.job(r, op)
+                    self.job(r, op, session=s)
                 elif op in ("flash", "rollback"):
-                    self.job(r, op, a["version"], r["active"] if a.get("recover") else None)
+                    self.job(r, op, a["version"], r["active"] if a.get("recover") else None, session=s)
                 elif op == "rule":
                     r["rule"] = dict(
                         data=twin.rule(r["spec"], a["rule"]),
@@ -751,7 +771,7 @@ class Home:
             raise ValueError()
         return m
 
-    def job(self, r, op, version=None, restore=None):
+    def job(self, r, op, version=None, restore=None, *, session=None):
         dev = r["device"]
         if op != "build":
             if self.usb:
@@ -765,15 +785,28 @@ class Home:
         r["generation"] = secrets.token_hex(16)
         r["note"] = self.jobs[dev]
         self.save(r)
-        self.spawn(self.work(r, op, version, restore))
+        # A confirmed build or flash may outlast its request. Only carry the
+        # original grant for this exact job, never a general manual scope.
+        owner = None
+        if session is not None and op in {"build", "flash", "rollback"}:
+            if manual.session(self.d, r["project"]) is session:
+                owner = (self.d.device_admin(r["project"], session), session)
+        self.spawn(self.work(r, op, version, restore, owner))
 
-    async def work(self, r, op, version, restore):
+    async def work(self, r, op, version, restore, owner=None):
         p, dev = r["project"], r["device"]
 
         def check():
             if not self.same(r):
                 raise ValueError()
-            self.require(p, 2 if op == "build" else 3 if op != "recover" else 4, r, "firmware")
+            minimum = 2 if op == "build" else 3 if op != "recover" else 4
+            if owner:
+                grant, session = owner
+                grant.verify(self.d, p, session)
+                if not self.available(p) or r["cap"] < minimum:
+                    raise ValueError()
+            else:
+                self.require(p, minimum, r, "firmware")
 
         try:
             check()
@@ -945,7 +978,7 @@ class Home:
             self.trials.pop(dev, None)
             if (
                 trial["restore"]
-                and self.level(p, r, "firmware") >= 4
+                and self.recovery_allowed(p, r)
                 and not self.usb
                 and dev not in self.jobs
             ):

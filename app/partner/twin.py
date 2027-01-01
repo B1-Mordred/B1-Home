@@ -76,7 +76,7 @@ def node(d, p, a):
     if row["area"] not in AREAS or row["name"] in links(row):
         raise ValueError()
     if row["path"]:
-        d.policy.require(p, "files", 2)
+        d.policy.manual_require(p, "files", 2)
         row["sha"] = workspace.digest(d.files.read(p, path(row["path"])))
     for k in ("low", "high"):
         row[k] = fmt(number(a[k])) if a.get(k, "") != "" else ""
@@ -282,8 +282,8 @@ def cad_copy(d, p, a):
     """Derive a fresh project input from inert geometry only. No macros or source overwrite."""
     fields(a, ("path",))
     name = a["path"]
-    d.policy.require(p, "cad", 2)
-    d.policy.check(p, "import")
+    d.policy.manual_require(p, "cad", 2)
+    d.policy.check(p, "import", manual=True)
     if not d.writes:
         raise CadProblem("Dateiablage ist gesperrt.")
     if workspace.check(name) not in (".json", ".fcstd", ".scad") or not name.startswith("Ergebnisse/"):
@@ -313,8 +313,8 @@ def cad_copy(d, p, a):
 
 
 def from_cad(d, p, a, rows):
-    d.policy.require(p, "cad", 2)
-    d.policy.require(p, "files", 2)
+    d.policy.manual_require(p, "cad", 2)
+    d.policy.manual_require(p, "files", 2)
     name = cad_input(a["path"])
     raw, model = assembly_data(d, p, name)
     incoming = {}
@@ -371,7 +371,7 @@ def from_cad(d, p, a, rows):
 def changed(d, p, rows):
     """Compare only explicitly linked files. Don't scan other project folders."""
     states = {}
-    if d.policy.limit(p, "files") < 2:
+    if d.policy.manual_limit(p, "files") < 2:
         return []
     for r in rows.values():
         k = r["path"]
@@ -450,7 +450,7 @@ async def preview_model(d, p, a, check, *, catalog=False):
     def validate():
         check()
         for tool in ("files", "cad"):
-            d.policy.require(p, tool, 2)
+            d.policy.manual_require(p, tool, 2)
         rev, rows = read(d.db, p)
         if rev != pe.integer(a["rev"]) or d.policy.view(p)["epoch"] != a["epoch"]:
             raise ValueError()
@@ -487,7 +487,7 @@ async def preview_model(d, p, a, check, *, catalog=False):
 def linked_model(d, p, a):
     """Match the exact revision and every bound axis before exposing CAD geometry."""
     for k in ("files", "cad"):
-        d.policy.require(p, k, 2)
+        d.policy.manual_require(p, k, 2)
     name = cad_input(a["path"])
     rev, rows = read(d.db, p)
     if rev != pe.integer(a["rev"]) or not any(r["path"] == name for r in rows.values()):
@@ -512,7 +512,7 @@ def linked_model(d, p, a):
 def design(d, p, a):
     """Populate an editable, review-only studio plan for exactly one pinned source."""
     for k in ("office", "plan"):
-        d.policy.require(p, k, 2)
+        d.policy.manual_require(p, k, 2)
     linked, rows = linked_model(d, p, a)
     rev, name = linked["rev"], linked["name"]
     for r, axes in zip(linked["parts"], linked["targets"], strict=True):

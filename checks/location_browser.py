@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 from playwright.async_api import async_playwright, expect
 
 sys.path[:0]=[str(Path(__file__).resolve().parents[1]/f) for f in (".","tests","checks")]
+from browser_roles import ordinary_browser
 import initiative_browser as baseline
 import test_integration as integration
 import test_location
@@ -33,17 +34,19 @@ class Browser(baseline.Browser):
                 await page.click("#login button")
                 await page.click("#work")
                 await page.click('button[data-panel="locations"]')
-                await expect(page.locator("#siteStatus")).to_contain_text("Abrufe bleiben gesperrt")
-                await expect(page.locator("#siteStatus")).not_to_contain_text("Stufe 4")
-                await page.fill("#siteCode", code)
-                await page.click("#siteConfigure")
+                await expect(page.locator("#siteStatus")).to_contain_text("Nur lokal voreingestellt")
                 city = page.locator("#siteForm [name=city]")
+                mode = page.locator("#siteForm [name=mode]")
+                await expect(mode).to_be_enabled()
+                await expect(mode).to_have_value("local")
+                await expect(page.locator("#siteForm [name=precise]")).not_to_be_checked()
                 await city.fill("Beispielstadt")
                 await page.fill("#siteCode", code)
                 await page.click("#siteSave")
-                await expect(page.locator("#siteConfigure")).to_be_visible()
+                await expect(page.locator("#siteEdit")).to_be_visible()
+                await expect(page.locator("#siteUpdate")).to_be_hidden()
                 await page.fill("#siteCode", code)
-                await page.click("#siteConfigure")
+                await page.click("#siteEdit")
                 await expect(city).to_have_value("Beispielstadt")
                 await expect(page.locator("#siteDelete")).to_be_visible()
                 await page.fill("#siteCode", code)
@@ -101,6 +104,7 @@ class Browser(baseline.Browser):
                 key=integration.secret("login")
                 await page.fill("#code",key)
                 await page.click("#login button")
+                await ordinary_browser(page)
                 await page.click("#work")
                 await page.click('button[data-panel="locations"]')
                 await page.fill("#siteCode",key)

@@ -323,14 +323,14 @@ async def live(d, p, s, params):
             for r in d.wled.rows(p)
             if key(r) in devices
             and (devices[key(r)]["room"] in rooms or key(r) in placed)
-            and d.wled.level(p, r) >= 1
+            and d.wled.level(p, r, session=s) >= 1
         }
         if params.get("lights") == "1"
         else {}
     )
     allowed = (
-        {r["device"]: r for r in d.vacuum.rows(p) if d.vacuum.level(p, r)}
-        if d.vacuum.level(p)
+        {r["device"]: r for r in d.vacuum.rows(p) if d.vacuum.level(p, r, session=s)}
+        if d.vacuum.level(p, session=s)
         else {}
     )
     tasks = {}
@@ -341,7 +341,7 @@ async def live(d, p, s, params):
 
     async def read(r):
         async with limit:
-            if d.wled.level(p, r) < 1 or r["device"] in d.wled.pending:
+            if d.wled.level(p, r, session=s) < 1 or r["device"] in d.wled.pending:
                 return None
             return await light_sample(d.wled, r)
 
@@ -376,7 +376,7 @@ async def live(d, p, s, params):
             row["reading"] = power[k]
         if (
             k in linked
-            and d.wled.level(p, linked[k])
+            and d.wled.level(p, linked[k], session=s)
             and active_lamps.get(k) == linked[k]
         ):
             row["light"] = readings.get(k)
@@ -416,8 +416,8 @@ async def live(d, p, s, params):
                     entry["presence"] = device["values"].get("presence")
             sensors[name] = entry
     robots = (
-        [r["device"] for r in d.vacuum.rows(p) if d.vacuum.level(p, r)]
-        if d.vacuum.level(p)
+        [r["device"] for r in d.vacuum.rows(p) if d.vacuum.level(p, r, session=s)]
+        if d.vacuum.level(p, session=s)
         else []
     )
     trail = (

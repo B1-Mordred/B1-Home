@@ -50,7 +50,7 @@ window.voiceUI=(()=>{
   const authenticated=(action,options={})=>{
     const code=$("voiceCode").value.trim();
     $("voiceCode").value="";
-    if(!code){$("voiceCode").focus();throw new Error("Bitte den lokalen Anmeldecode eingeben.");}
+    if(!code){$("voiceCode").focus();throw new Error(deviceAccess.credential()+" erforderlich.");}
     return call(action,{...options,code});
   };
   async function run(fn){
@@ -284,11 +284,11 @@ window.voiceUI=(()=>{
       }
       if(!$("voiceCode").value.trim()){
         $("voiceCode").focus();
-        throw new Error("Bitte zuerst den lokalen B1-Anmeldecode eingeben.");
+        throw new Error(deviceAccess.credential()+" erforderlich.");
       }
       const action=remove?"widerrufen":person.pin.active?"ändern":"einrichten";
       const message="Persönlichen Code für „"+person.name+"“ im Projekt „"+scope+"“ "+action+"? "+
-        (remove?"Bisherige Entsperrungen verfallen.":"Der Code erlaubt die manuelle Bedienung aller Projektgeräte und die freigegebenen persönlichen Textbefehle. Teile ihn mit niemandem.");
+        (remove?"Bisherige Entsperrungen verfallen.":"Die PIN erlaubt Systemverwaltung, die Änderung von Nutzerrechten, die Bedienung aller Projektgeräte und die Dialogerfassung für ganz B1. Persönliche Textbefehle brauchen eigene Freigaben. Teile die PIN mit niemandem.");
       if(!await confirmVoice(message)||!box.isConnected)return;
       try{
         const pending=authenticated("personalCode",{id:person.id,revision:person.pin.revision,pin,confirm:true,devices:true});
@@ -311,8 +311,8 @@ window.voiceUI=(()=>{
     actions.append(save);
     if(person.pin.active)actions.append(actionButton("Code widerrufen",()=>change(true)));
     box.append(element("summary","Persönlicher Code · "+(person.pin.active?"eingerichtet":"nicht eingerichtet")),
-      element("p","Nach Anmeldung mit B1-Anmeldecode kannst du Geräte ohne persönliche PIN bedienen. Der optionale persönliche Code gilt für „Geräte als Admin“ und für freigegebene persönliche Textbefehle. Wähle acht Ziffern in zwei Vierergruppen. Verwende einen anderen Code als für die B1-Anmeldung."),
-      element("small","Gib zuerst oben den lokalen B1-Anmeldecode ein. Ändern oder Widerrufen beendet die bisherigen Entsperrungen dieses Profils."),
+      element("p","Mit dieser PIN kann das bestätigte Adminprofil der Stufe 4 unter „Adminzugang“ alle Bereiche des Projekts verwalten, Nutzerrechte ändern und die Dialogerfassung für ganz B1 steuern. Persönliche Textbefehle brauchen eigene Freigaben. Wähle acht Ziffern in zwei Vierergruppen. Verwende einen anderen Code als für die B1-Anmeldung."),
+      element("small","Bestätige die Änderung mit dem Code oben. Ändern oder Widerrufen beendet die bisherigen Entsperrungen dieses Profils."),
       first.box,again.box,actions);
     box.ontoggle=()=>{if(!box.open)clear();};
     first.second.oninput=()=>{if(first.read())again.first.focus();};
@@ -332,7 +332,7 @@ window.voiceUI=(()=>{
       if(!valid(mark)||!box.isConnected)return;
       if(!$("voiceCode").value.trim()){
         $("voiceCode").focus();
-        throw new Error("Bitte den lokalen Anmeldecode eingeben.");
+        throw new Error(deviceAccess.credential()+" erforderlich.");
       }
       const rights=chosen(),added=rights.filter(key=>!saved.has(key));
       const removed=keys.filter(key=>saved.has(key)&&!rights.includes(key));
@@ -373,12 +373,13 @@ window.voiceUI=(()=>{
     box.append(element("summary","Direkte Sprachfreigaben · "+saved.size+" von "+keys.length+" gespeichert"),
       element("p","Die Auswahl gilt für eindeutige Befehle von "+person.name+" nach Stimmprüfung im lokalen Browser, an zugelassenen B1-Mikrofonen und an privaten, für Sprache freigegebenen festen Raumterminals. Eine Arbeitsplatzübergabe ist dafür nicht nötig."),
       element("small","Im Browser und an diesen Terminals kannst du Befehle mit persönlichem Code auch selbst tippen. Geräte- und Quellfreigaben, Sicherheitsbestätigungen, KI- und Automatikgrenzen sowie der Notstopp bleiben wirksam."),
-      element("small","Zum Widerruf Häkchen entfernen und mit dem lokalen Anmeldecode speichern. Die Auswahl übersteht Neustarts. Sie erlischt bei Änderungen an Projektgrenzen, Rolle, Stufe, Profilrechten oder Gesichtsvorgaben."),
+      element("small","Zum Widerruf Häkchen entfernen und erneut bestätigen. Die Auswahl übersteht Neustarts. Sie erlischt bei Änderungen an Projektgrenzen, Rolle, Stufe, Profilrechten oder Gesichtsvorgaben."),
       grid,actions);
     target.append(box);
   }
   function lab(person,state){
     const t=person.tuning,box=element("details",undefined,"speechLab");
+    if(t.revision)box.dataset.adminEditor="true";
     const names={whisper:"Whisper",nano:"Cohere Nano","2b":"Cohere 2B",standard:"Basisbetrieb"};
     const style={shorter:"kurz antworten",example:"Beispiel geben",simpler:"einfach erklären"};
     box.append(element("summary","Sprachoptimierung · wirksam bis Stufe "+t.effective));
@@ -482,12 +483,28 @@ window.voiceUI=(()=>{
     }
     return box;
   }
+  function adminEnded(){
+    if(!panel.open)return;
+    if(challenge&&!challenge.test){
+      discard();
+      $("voicePeople").hidden=false;
+      notice("Adminzugang beendet. Die Vorbereitung der Stimme wurde abgebrochen.");
+    }
+    for(const box of panel.querySelectorAll("[data-admin-editor]")){
+      box.replaceChildren(element("summary","Sprachoptimierung · erneut öffnen"),
+        element("p","Adminzugang beendet. Öffne die Stimmprofile erneut, um die wirksamen Rechte zu sehen."));
+    }
+    $("voiceCode").value="";
+    window.cancelSetting(panel);
+  }
   async function load(mark,restorePerson){
+    const proof=deviceAccess.forRequest("speakers",{action:"list"});
     if(valid(mark))viewState($("voiceState"),"Lade Stimmprofile …","loading");
     let state;
     try{state=await call("list");}
     finally{if(valid(mark))viewState($("voiceState"),"");}
     if(!valid(mark))return;
+    if(proof!==deviceAccess.forRequest("speakers",{action:"list"}))return load(mark,restorePerson);
     $("voiceScope").textContent=scope+" · höchstens Stufe "+state.cap;
     $("voiceState").textContent=[modes[state.mode],state.remembered?"Browserwahl auf B1 gespeichert":"",state.reason].filter(Boolean).join(" · ");
     quality(state.quality);
@@ -580,7 +597,7 @@ window.voiceUI=(()=>{
       const box=element("section",undefined,"card");
       box.append(element("strong","Sprachvorschlag · "+(available[item.source]||item.source)),element("p",item.text));
       const row=element("div",undefined,"row");
-      row.append(actionButton("Mit Code bestätigen",()=>run(async id=>{
+      row.append(actionButton("Mit B1-Anmeldecode bestätigen",()=>run(async id=>{
         await authenticated("approve",{token:item.token});await load(id);notice("Am B1 bestätigt.");
       })),actionButton("Verwerfen",()=>run(async id=>{await call("deny",{token:item.token});await load(id);})));
       box.append(row);$("voiceRequests").append(box);
@@ -635,7 +652,7 @@ window.voiceUI=(()=>{
           focus($("voicePeople").firstElementChild||$("voiceEditTitle"));
         }else if(codes.length===1){
           codes[0].open=true;
-          notice("Gib oben den B1-Anmeldecode ein. Wähle im geöffneten Abschnitt deinen persönlichen Code.");
+          notice("Gib oben deinen Bestätigungscode ein. Wähle im geöffneten Abschnitt deinen persönlichen Code.");
           focus(codes[0].querySelector("summary"));
         }else{
           notice("Wähle bei deinem Adminprofil den Abschnitt „Persönlicher Code“.");
@@ -743,18 +760,21 @@ window.voiceUI=(()=>{
     }
     $("voiceSave").hidden=e.count!==3;$("voiceRecord").hidden=e.count===3;
     $("voiceStep").textContent=e.count<3?"Probe "+(e.count+1)+" von 3 · Bitte vorlesen":"Drei Proben geprüft";
-    $("voicePhrase").textContent=e.phrase||"Anmeldecode eingeben und speichern";
+    $("voicePhrase").textContent=e.phrase||"Bestätigungscode eingeben und speichern";
   }
   bind("voiceBegin",async mark=>{
     if(!$("voiceConsent").checked)throw new Error("Eine Einwilligung ist erforderlich.");
     stopInputs();
+    const proof=deviceAccess.forRequest("speakers",{action:"begin"});
     const response=await authenticated("begin",{...details(),consent:true});
-    if(valid(mark)){show(response);await refresh();}
+    if(valid(mark)&&proof===deviceAccess.forRequest("speakers",{action:"begin"})){
+      show(response);await refresh();
+    }
     else call("cancel").catch(()=>{});
   });
   bind("voiceSave",async mark=>{
     await authenticated("save",{token:challenge.token});challenge=null;discard();await load(mark);await refresh();
-    notice("Verschlüsselt gespeichert. Mit dem Anmeldecode aktivieren.");
+    notice("Verschlüsselt gespeichert. Mit Code aktivieren.");
   });
   async function finish(mark){
     const sample=combine(capture.frames),previous=challenge,stamp=capture.stamp;
@@ -773,10 +793,12 @@ window.voiceUI=(()=>{
   }
   bind("voiceRecord",async mark=>{
     if(capture){await finish(mark);return;}
+    if(!challenge)return;
     const source=$("input").value,c={frames:[],ctx:new AudioContext()};
     capture=c;
     try{
       await c.ctx.resume();await c.ctx.audioWorklet.addModule("/mic.js");
+      if(capture!==c||!valid(mark))return;
       c.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,channelCount:1,
         ...(source?{deviceId:{exact:source}}:{})}});
       if(capture!==c||!valid(mark)){c.stream.getTracks().forEach(t=>t.stop());return;}
@@ -1086,7 +1108,7 @@ window.voiceUI=(()=>{
     if(!active||openPersonal.hidden||openPersonal.disabled||document.hidden)return;
     const data={action},mark=++personalRevision;
     if(action==="unlock"){
-      if(!deviceAccess.system()){data.action="personalDevices";data.project=scope;}
+      if(!deviceAccess.system()||deviceAccess.personal()){data.action="personalDevices";data.project=scope;}
       data.pin=digits.read();
       digits.clear();
       if(!data.pin){
@@ -1099,7 +1121,7 @@ window.voiceUI=(()=>{
     if(action!=="status")openPersonal.disabled=unlock.disabled=lock.disabled=true;
     $("personalNotice").textContent="";
     try{
-      if(action!=="status"&&!deviceAccess.system())deviceAccess.clear(true);
+      if(action!=="status"&&(!deviceAccess.system()||deviceAccess.personal()))deviceAccess.clear(true);
       const request=api("personal",data);
       delete data.pin;
       const state=await (await request).json();
@@ -1192,7 +1214,7 @@ window.voiceUI=(()=>{
     if(document.hidden){digits.clear();if(personal.open)personal.close();}
     if(document.hidden){if(panel.open)reset();if(mode==="verified")stopInputs();}
   });
-  return {status,reset,showSetting,terminalRights,cueStarted,command,extra,inputs,closeInputs,listening,identify,inputReady,stampFor,cancelPending,interrupt,playing,
+  return {status,reset,adminEnded,showSetting,terminalRights,cueStarted,command,extra,inputs,closeInputs,listening,identify,inputReady,stampFor,cancelPending,interrupt,playing,
     processing:()=>pending.size>0,replyOpen:()=>!!listeningSlot,
     capturing:()=>[...inputsBySlot.values()].some(c=>c.capturing),mode:()=>mode};
 })();

@@ -348,7 +348,7 @@
     const master=scope?.master;
     if(!master?.canManage)return;
     if(!$("learnCode").value.trim()){
-      $("learnError").textContent="Bitte zuerst den lokalen Anmeldecode eingeben.";
+      $("learnError").textContent=deviceAccess.credential()+" erforderlich.";
       $("learnCode").focus();return;
     }
     if(await confirmLearning(message)&&scope?.master?.revision===master.revision)
@@ -366,7 +366,7 @@
     const master=scope?.master;
     if(!master?.canManage)return;
     if(!$("learnCode").value.trim()){
-      $("learnError").textContent="Für ganz B1 den lokalen Anmeldecode eingeben.";
+      $("learnError").textContent="Für ganz B1 bestätigen. "+deviceAccess.credential()+" erforderlich.";
       $("learnCode").focus();return;
     }
     const prompt=master.enabled?

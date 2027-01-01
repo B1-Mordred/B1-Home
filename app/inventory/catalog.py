@@ -27,7 +27,7 @@ def public_term(inv,p,row):
 
 
 def documents(inv, p):
-    if not inv.d.policy.limit(p,"files") or not inv.d.shelf.epoch(p):
+    if not inv.d.policy.manual_limit(p,"files") or not inv.d.shelf.epoch(p):
         return []
     return [dict(row) for row in inv.db.execute("""SELECT id,name,hash FROM docs WHERE project=?
             AND stamp<>'note' AND state='bereit' AND hash<>'' AND name NOT LIKE '@%'
@@ -92,7 +92,7 @@ def decorate(row, data, docs, photo):
 
 
 def vision_access(inv,p):
-    return vision.enabled() and inv.d.policy.limit(p, "vision") >= 2
+    return vision.enabled() and inv.d.policy.manual_limit(p, "vision") >= 2
 
 
 def picture(inv,p,a,photo):

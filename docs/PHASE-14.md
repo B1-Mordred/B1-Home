@@ -83,7 +83,7 @@ Die Kameraauswahl zeigt für mehrere Einträge derselben Adresse im Projekt die 
 
 ### Welche Stufe erlaubt welche Funktion?
 
-Mit **[Geräte als Admin](VERWALTUNG.md#geräte-als-admin)** kannst du bei niedriger KI-Stufe Livebild, Kameramikrofon, Gegensprechen und manuelle PTZ-Steuerung einzeln freigeben. Die Geräteauswahl, die zulässigen Funktionen, die Bestätigung mit Anmeldecode und die gewählte Kamerastufe bleiben erforderlich. Jede weitere Auswertung und Automatik benötigt die regulären Werkzeugstufen.
+Mit **[Adminzugang](VERWALTUNG.md#adminzugang)** kannst du bei niedriger KI-Stufe Livebild, Kameramikrofon, Gegensprechen und manuelle PTZ-Steuerung einzeln freigeben. Die Geräteauswahl, die zulässigen Funktionen, die Bestätigung mit Anmeldecode und die gewählte Kamerastufe bleiben erforderlich. Jede weitere Auswertung und Automatik benötigt die regulären Werkzeugstufen.
 
 Die wirksame Stufe für reguläre Zugänge ist das Minimum aus `B1_AUTONOMY_MAX`, Projekt, Werkzeug **Kameras und Räume** sowie der individuellen Verbindungsgrenze. Sie startet üblicherweise bei 2. Die Geräteliste und die bestätigte Auswahl begrenzen jede Stufe zusätzlich. Höhere Stufen kannst du unter **Arbeit → Autonomie** mit dem Anmeldecode freigeben. Änderungen entziehen laufende Berechtigungen.
 

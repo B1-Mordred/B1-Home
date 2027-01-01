@@ -45,10 +45,10 @@ def settings(desk,p,cap=4):
 
 
 def check_action(desk, p, session, action):
-    """Only allow storing a dormant preference, never model testing or inference."""
+    """A direct retest may be confirmed even when automatic model selection is inactive."""
     if action == "modelPolicy" and session and desk.manual_setup_eligible(p, session):
         return
-    desk.policy.check(p, action)
+    desk.policy.check(p, action, manual=True)
 
 
 async def checked_report(desk,p,s,action):

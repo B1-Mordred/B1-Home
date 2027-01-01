@@ -12,7 +12,7 @@ Für einzelne manuelle Sprachbefehle kann ein Administratorprofil der Stufe 4 ei
 
 ## Lokale Einrichtung auf Stufe 4
 
-**Einfacher Weg für den Besitzer.** Nach der direkten lokalen Anmeldung mit B1-Anmeldecode bist du im bestätigten Tab [Systemadministrator](VERWALTUNG.md#geräte-als-admin). Damit kannst du bei jeder Projektstufe Geräte von Hand bedienen, die lokale Einrichtung öffnen und einzelne Bedienrechte mit eigener Bestätigung verwalten. Die nachstehende Freigabe auf Projektstufe 4 bleibt für andere Anmeldungen erhalten.
+**Manuelle Verwaltung.** Mit dem B1-Anmeldecode oder der PIN eines bestätigten Adminprofils der Stufe 4 erhältst du im bestätigten Tab dieselbe [Systemverwaltung](VERWALTUNG.md#adminzugang). Alle Projektansichten und manuellen Funktionen stehen auf jeder Projektstufe zur Verfügung. Die nachstehende Freigabe auf Projektstufe 4 bleibt für andere Anmeldungen erhalten. Die angezeigten wirksamen Werkzeugstufen beschreiben weiterhin die Grenzen für JARVIS.
 
 Arbeitszeiten ohne Warnungen und Planaktualisierung, ein persönlicher Stil ohne Hinweise und die Obergrenzen für Modellwahl und Sprachoptimierung lassen sich mit der jeweiligen Bestätigung vormerken. Messungen und eigenständige Aktionen bleiben an die bisherigen Werkzeugrechte gebunden. Ein rein lokaler Standort lässt sich auch bei deaktiviertem Standortwerkzeug einrichten und nach Vorschau und Bestätigung wieder löschen. Externe Abrufe werden dadurch nicht aktiviert.
 
@@ -32,7 +32,7 @@ Projektwechsel, Abmeldung, geänderte Rechte und Privatmodus beenden die vorübe
 
 ## Bedienung und Automatik
 
-**Persönliche Stufe 4 ist Admin.** Öffne im lokalen Browser **[Geräte als Admin](VERWALTUNG.md#geräte-als-admin)** und bestätige dein Profil mit dem persönlichen Code. Die manuelle Bedienung ist für 15 Minuten im aktuellen Tab und im gewählten Projekt möglich, auch bei Projektstufe 0. Du brauchst keine zusätzliche Freigabe je Kanal. Gerätegrenzen und Bestätigungen bleiben wirksam. Das gilt auch für Bedienfelder von WLED und Gruppen, ESP, Shelly, Tuya, Home Assistant, Empfängern, Saugrobotern, Mediathek und freigegebenen Kameras. Ein Adminzugang startet weder Automatik noch Aufzeichnung. Firmwareaufträge, externe Verbindungen und weiterführende Auswertungen behalten ihre Voraussetzungen.
+**Persönliche Stufe 4 ist Admin.** Öffne im lokalen Browser **[Adminzugang](VERWALTUNG.md#adminzugang)** und bestätige dein Profil mit dem persönlichen Code. Die manuelle Bedienung ist für 15 Minuten im aktuellen Tab und im gewählten Projekt möglich, auch bei Projektstufe 0. Du brauchst keine zusätzliche Freigabe je Kanal. Gerätegrenzen und Bestätigungen bleiben wirksam. Das gilt auch für Bedienfelder von WLED und Gruppen, ESP, Shelly, Tuya, Home Assistant, Empfängern, Saugrobotern, Mediathek und freigegebenen Kameras. Ein Adminzugang startet weder Automatik noch Aufzeichnung. Für die Firmware gelten die Gerätegrenze und die technischen Voraussetzungen. Externe Dienste brauchen eine eigene Einrichtung. Eine automatische Wiederherstellung benötigt die tatsächlichen Werkzeugrechte.
 
 Unter **[Verwaltung](VERWALTUNG.md) → Gerät bedienen** prüfst du einzelne Zugänge und ihre Laufzeit. Über **Automatik erlauben** öffnest du dieselbe Liste für bestätigte Regeln. Für die Einrichtung selbst gibt es **Gerät einrichten**. Die Ansicht zeigt die drei Aufgaben getrennt. Bestehende Grenzen, Bestätigungen und Widerruf gelten auf jedem Weg.
 

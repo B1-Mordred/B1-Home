@@ -77,6 +77,10 @@ def level(n):
 
 
 def credentials(front, code):
+    from .device_admin import PinConfirmation
+    if isinstance(code, PinConfirmation):
+        code.consume(front)
+        return
     now = time.monotonic()
     while front.fails and front.fails[0] < now - 60:
         front.fails.popleft()
@@ -110,6 +114,16 @@ class Policy:
         n,tools,_=self.rules.get(p,(2,{},0))
         return min(0 if self.stopped else self.maximum,n,tools.get(tool,2),level(task))
 
+    def manual_limit(self, p, tool, task=4):
+        """For an explicit local control. Keep the requested action/device cap."""
+        from . import manual
+        limit = self.limit(p, tool, task)
+        return task if not self.stopped and manual.active(self, p) else limit
+
+    def manual_require(self, p, tool, n=2, task=4):
+        if self.manual_limit(p, tool, task) < n:
+            self.require(p, tool, n, task)
+
     def require(self,p,tool,n=2,task=4):
         if self.limit(p,tool,task)<n:
             view=self.view(p)
@@ -128,17 +142,18 @@ class Policy:
             raise Denied(f"{TOOL_NAMES[tool]} · Stufe {n} erforderlich, wirksam ist {self.limit(p,tool,task)}. "
                          + ", ".join(reasons) + ".")
 
-    def check(self,p,op):
+    def check(self,p,op,*,manual=False):
         if op in READ or op in ("policy","halt","confirm"):
             return
-        # Only the local, code-confirmed preference can be stored while inactive.
-        # Retesting and all inference paths still need their own planning permission.
+        # Preserve ordinary policy checks outside explicit user administration.
+        # Changing a preference never grants inference or background permissions.
         if op=="modelPolicy" and self.view(p)["level"]==4:
             return
+        require = self.manual_require if manual else self.require
         if op=="modelRetest":
-            return self.require(p,"plan",3)
+            return require(p,"plan",3)
         group=next((k for k,ops in GROUPS.items() if op in ops),"plan")
-        self.require(p,group,1 if op in DRAFT else 2)
+        require(p,group,1 if op in DRAFT else 2)
 
     def validate(self,n,tools):
         if self.stopped or level(n)>self.maximum or not isinstance(tools,dict) or not set(tools)<=set(TOOLS):

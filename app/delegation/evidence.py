@@ -88,7 +88,7 @@ def make_fact(d, p, a):
         raise FactError(PROTECTED)
     sha, loc = "", "Eigene Angabe"
     if source:
-        d.policy.require(p, "files", 2)
+        d.policy.manual_require(p, "files", 2)
         if not d.shelf.epoch(p):
             raise ValueError()
         sha = workspace.digest(d.files.read(p, path(source)))

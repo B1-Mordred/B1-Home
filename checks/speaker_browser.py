@@ -18,10 +18,197 @@ import test_cameras
 
 
 class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
-    async def test_personal_admin_must_confirm_separate_five_minute_setup(self):
+    @asynccontextmanager
+    async def manual_admin(self, *, pin=False, width=1280):
+        self.cap(0)
+        desk = self.front.desk
+        root = Path(self.temp.name) / "synthetic-projects"
+        desk.files.root = root
+        folder = root / self.p
+        folder.mkdir(parents=True)
+        (folder / "Farbe.txt").write_text("Späte Antwort")
+        policy = desk.policy.view(self.p)
+        if pin:
+            ident = self.register(rights=[])
+            person, = self.h.vault.profiles(self.p)
+            code = "62814075"
+            offered = self.h.codes.offer(self.p, person)["revision"]
+            result = await self.control("personalCode", id=ident, pin=code, confirm=True,
+                                        devices=True, revision=offered)
+            self.assertEqual(result.status, 200)
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage", "--disable-gpu", "--mute-audio", "--disable-background-networking"])
+            try:
+                page = await browser.new_page(viewport={"width": width, "height": 880}, reduced_motion="reduce")
+                errors = []
+                page.on("pageerror", lambda _: errors.append(True))
+                page.set_default_timeout(8500)
+                await page.goto(str(self.site.make_url("/")))
+                await page.fill("#code", self.code)
+                await page.click("#login button")
+                await page.wait_for_selector("#allStop")
+                if pin:
+                    await ordinary_browser(page)
+                    await page.click("#manageOpen")
+                    await page.fill("#manageSearch", "Geräte als Admin")
+                    await page.click('[data-route="nodes#deviceAdmin"]')
+                    await page.fill("#deviceAdminPin", code)
+                    await page.press("#deviceAdminPin", "Enter")
+                    await expect(page.locator("#deviceAdminState")).to_contain_text("Aktiv bis")
+                    await expect(page.locator("#deviceAdminPin")).to_have_value("")
+                    await expect(page.locator("#deviceAdminTitle")).to_have_text("Systemadministrator")
+                yield page, code if pin else self.code
+                self.assertEqual(desk.policy.view(self.p), policy)
+                self.assertFalse(errors)
+            finally:
+                await browser.close()
+
+    async def test_admin_pin_confirm_and_revoke_system_learning_from_mobile(self):
+        async with self.manual_admin(pin=True, width=390) as (page, pin):
+            await page.click("#manageOpen")
+            await page.fill("#manageSearch", "")
+            await page.click('[data-route="@learning"]')
+            await expect(page.locator("#learnAuth")).to_contain_text("Eigene Admin-PIN")
+            for label in ("ausschalten", "starten"):
+                await page.fill("#learnCode", pin)
+                await page.click("#learnSystem")
+                await page.click('#consent button[value="yes"]')
+                await expect(page.locator("#learnSystem")).to_contain_text(label)
+                await expect(page.locator("#learnCode")).to_have_value("")
+            await page.click("#manageOpen")
+            await page.click("#manageAdminLock")
+            await expect(page.locator("#learnSystem")).to_be_hidden()
+            await expect(page.locator("#learnAuth")).not_to_contain_text("Admin-PIN")
+
+    async def test_manual_admin_loss_keeps_new_text_only_and_drops_late_read(self):
+        async with self.manual_admin() as (page, _):
+            await page.click("#work")
+            await page.click('button[data-panel="tools"]')
+            await page.select_option("#toolPath", "Farbe.txt")
+            await page.fill("#editor", "Selbst geschriebener Entwurf")
+            ready, release = asyncio.Event(), asyncio.Event()
+
+            async def delay_tool(route):
+                if (route.request.method == "POST"
+                        and route.request.post_data_json.get("action") == "tool"):
+                    reply = await route.fetch()
+                    self.assertTrue(reply.ok)
+                    ready.set()
+                    await release.wait()
+                    await route.fulfill(response=reply)
+                else:
+                    await route.continue_()
+            await page.route("**/api/desk", delay_tool)
+            try:
+                await page.click("#runTool")
+                await asyncio.wait_for(ready.wait(), 8)
+                await page.evaluate("deviceAccess.lock()")
+            finally:
+                release.set()
+            await expect(page.locator("#deskMessage")).to_contain_text("Entwurf bleibt")
+            await expect(page.locator("#editor")).to_have_value("Selbst geschriebener Entwurf")
+            await expect(page.locator("#consent")).not_to_be_visible()
+            self.assertFalse(await page.evaluate("deviceAccess.active()"))
+
+    async def test_pin_expiry_in_inventory_keeps_unrelated_unsaved_text(self):
+        async with self.manual_admin(pin=True) as (page, _):
+            await page.click('button[data-panel="tools"]')
+            await page.fill("#editor", "Neuer Entwurf")
+            await page.click("#invNav")
+            await expect(page.locator("#invStatus")).to_be_visible()
+            await page.evaluate("deviceAccess.lock()")
+            await expect(page.locator("#deskMessage")).to_contain_text("Entwurf bleibt")
+            await expect(page.locator("#editor")).to_have_value("Neuer Entwurf")
+            await expect(page.locator("#invStatus")).not_to_be_visible()
+
+    async def test_hidden_admin_editor_is_cleared_on_lock(self):
+        async with self.manual_admin() as (page, _):
+            await page.click("#work")
+            await page.click('button[data-panel="tools"]')
+            await page.select_option("#toolPath", "Farbe.txt")
+            await page.click("#runTool")
+            await expect(page.locator("#editor")).to_have_value("Späte Antwort")
+            await page.click("#deskOverview")
+            await expect(page.locator("#editor")).to_be_hidden()
+            await page.evaluate("deviceAccess.lock()")
+            await expect(page.locator("#editor")).to_have_value("")
+            await expect(page.locator("#targetFile")).to_have_value("")
+
+    async def test_admin_lock_cancels_visible_confirmation_without_committing(self):
+        async with self.manual_admin(pin=True) as (page, pin):
+            await page.click("#invNav")
+            await page.click("#invNew")
+            for key, value in {"Name": "Testteil", "Code": "R16", "Start": "8", "Place": "Regal A"}.items():
+                await page.fill("#inv" + key, value)
+            await page.click("#invSave")
+            await expect(page.locator("#preview")).to_contain_text("Anfangsbestand 8")
+            await page.fill("#extraCode", pin)
+            await page.evaluate("deviceAccess.lock()")
+            await expect(page.locator("#confirm")).to_be_hidden()
+            await expect(page.locator("#preview")).to_be_empty()
+            await expect(page.locator("#extraCode")).to_have_value("")
+            self.assertIsNone(self.front.desk.db.execute(
+                "SELECT 1 FROM inventory_items WHERE project=?", (self.p,)).fetchone())
+
+    async def test_admin_lock_cancels_voice_setup(self):
+        await self.check_voice_lock(delayed=False)
+
+    async def test_admin_lock_ignores_late_voice_setup(self):
+        await self.check_voice_lock(delayed=True)
+
+    async def check_voice_lock(self, *, delayed):
+        async with self.manual_admin(pin=True) as (page, pin):
+            await page.evaluate("""() => {
+                window.micAttempts=0;
+                navigator.mediaDevices.getUserMedia=async () => {
+                    window.micAttempts++;
+                    throw new Error("disabled in this test");
+                };
+            }""")
+            await page.click("#manageOpen")
+            await page.fill("#manageSearch", "")
+            await page.click('[data-route="@rights"]')
+            await page.wait_for_selector("#voicePanel:not([aria-busy]) #voiceEditTitle")
+            # With exactly one existing user, @rights opens that profile first.
+            await page.click("#voiceCancel")
+            await page.click("#voiceEditTitle")
+            await page.fill("#voiceName", "Neues Testprofil")
+            await page.check("#voiceConsent")
+            await page.fill("#voiceCode", pin)
+            ready, release = asyncio.Event(), asyncio.Event()
+
+            async def delay_start(route):
+                if (route.request.method == "POST"
+                        and route.request.post_data_json.get("action") == "begin"):
+                    response = await route.fetch()
+                    self.assertTrue(response.ok)
+                    ready.set()
+                    await release.wait()
+                    await route.fulfill(response=response)
+                else:
+                    await route.continue_()
+            if delayed:
+                await page.route("**/api/speakers", delay_start)
+            try:
+                await page.click("#voiceBegin")
+                if delayed:
+                    await asyncio.wait_for(ready.wait(), 8)
+                else:
+                    await expect(page.locator("#voiceTraining")).to_be_visible()
+                await page.evaluate("deviceAccess.lock()")
+            finally:
+                release.set()
+            await page.wait_for_selector("#voicePanel:not([aria-busy])")
+            await expect(page.locator("#voiceTraining")).to_be_hidden()
+            await expect(page.locator("#voicePhrase")).to_be_empty()
+            await expect(page.locator("#voiceCode")).to_have_value("")
+            self.assertEqual(await page.evaluate("micAttempts"), 0)
+
+    async def test_personal_admin_does_not_need_a_second_setup_grant(self):
         await self.check_setup_switch("general")
 
-    async def test_owner_setup_reopens_selected_terminal_after_pin(self):
+    async def test_owner_setup_opens_selected_terminal_after_pin(self):
         await self.check_setup_switch("terminal")
 
     async def test_owner_setup_drops_changed_terminal_after_pin(self):
@@ -30,7 +217,7 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
     async def test_owner_setup_keeps_automation_selection_after_pin(self):
         await self.check_setup_switch("auto")
 
-    async def test_owner_setup_status_before_confirmation_preserves_selection(self):
+    async def test_owner_setup_status_during_list_preserves_selection(self):
         await self.check_setup_switch("poll")
 
     async def test_explicit_lock_cancels_pending_setup_selection(self):
@@ -72,70 +259,65 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await page.fill("#deviceAdminPin", pin)
                 await page.press("#deviceAdminPin", "Enter")
                 await expect(page.locator("#deviceAdminState")).to_contain_text("Aktiv bis")
+                await expect(page.locator("#deviceAdminTitle")).to_have_text("Systemadministrator")
+                self.assertTrue(await page.evaluate("deviceAccess.personal() && deviceAccess.system()"))
+                observed = []
+                if target in ("poll", "cancel"):
+                    async def hold_list(route):
+                        if (route.request.method == "POST"
+                                and route.request.post_data_json.get("action") == "deviceRights"
+                                and route.request.post_data_json.get("verb") == "list"):
+                            reply = await route.fetch()
+                            await page.evaluate("refresh()" if target == "poll" else "deviceAccess.lock()")
+                            observed.append(await page.evaluate("deviceAccess.active()"))
+                            await route.fulfill(response=reply)
+                        else:
+                            await route.continue_()
+                    await page.route("**/api/desk", hold_list)
                 if terminal:
                     await page.click("#work")
                     await page.click("#worldNav")
                     await page.click("#worldTerminals > summary")
                     await page.locator('#worldClients button:has-text("Konfigurieren")').first.click()
+                    if target == "changed":
+                        with world.db:
+                            world.db.execute("""UPDATE world_stations SET settings_revision=settings_revision+1
+                                WHERE project=? AND name='tisch'""", (self.p,))
                     await page.click("#worldStationDevices")
-                    await expect(page.locator("#worldStationRightsTitle")).to_contain_text("tisch")
-                elif target in ("auto", "poll", "cancel"):
-                    await page.click("#manageOpen")
-                    await page.click('[data-route="!auto"]')
-                else:
-                    await page.click("#deviceSetupTitle")
-                await expect(page.locator("#deviceCode")).to_be_visible()
-                self.assertFalse(await page.is_visible("#deviceList"))
-                await expect(page.locator("#deviceSetupHint")).to_be_visible()
-                if target == "changed":
-                    async def revise_terminal(route):
-                        if (route.request.method == "POST"
-                                and route.request.post_data_json.get("action") == "deviceSetup"):
-                            with world.db:
-                                world.db.execute("""UPDATE world_stations SET settings_revision=settings_revision+1
-                                    WHERE project=? AND name='tisch'""", (self.p,))
-                        await route.continue_()
-                    await page.route("**/api/desk", revise_terminal)
-                if target in ("poll", "cancel"):
-                    observed = []
-
-                    async def hold_setup(route):
-                        if (route.request.method == "POST"
-                                and route.request.post_data_json.get("action") == "deviceSetup"):
-                            reply = await route.fetch()
-                            await page.evaluate("refresh()" if target == "poll" else "deviceAccess.lock()")
-                            observed.append(not await page.evaluate("deviceAccess.active()"))
-                            await route.fulfill(response=reply)
-                        else:
-                            await route.continue_()
-                    await page.route("**/api/desk", hold_setup)
-                await page.fill("#deviceCode", self.code)
-                await page.click("#deviceUnlock")
-                if target == "changed":
-                    await expect(page.locator("#deskMessage")).to_contain_text("Terminal erneut auswählen")
-                    await expect(page.locator("#worldStationRights")).to_be_hidden()
-                    self.assertFalse(await page.is_visible("#deviceChoices"))
-                    self.assertFalse(await page.evaluate("deviceAccess.active()"))
-                    return
-                if target in ("poll", "cancel"):
-                    await expect(page.locator("#deskMessage")).to_contain_text("Lokale Einrichtung freigegeben.")
-                    self.assertEqual(observed, [True])
-                    if target == "cancel":
-                        await expect(page.locator("#deviceChoices")).to_be_hidden()
+                    if target == "changed":
+                        await expect(page.locator("#deskMessage")).to_contain_text("Terminal geändert")
+                        await expect(page.locator("#worldStationRights")).to_be_hidden()
+                        self.assertFalse(await page.is_visible("#deviceChoices"))
                         return
-                await expect(page.locator("#deviceList")).to_be_visible()
-                if terminal:
                     await expect(page.locator("#worldStationRights #deviceChoices")).to_be_visible()
                     await expect(page.locator("#worldStationRightsTitle")).to_contain_text("tisch")
                     await expect(page.locator("#accessPurposeLabel")).to_be_hidden()
-                elif target in ("auto", "poll"):
+                elif target in ("auto", "poll", "cancel"):
+                    await page.click("#manageOpen")
+                    await page.click('[data-route="!auto"]')
+                    if target == "cancel":
+                        await expect(page.locator("#deviceCode")).to_be_visible()
+                        await expect(page.locator("#deviceChoices")).to_be_hidden()
+                        self.assertEqual(observed, [False])
+                        self.assertFalse(await page.evaluate("deviceAccess.active()"))
+                        return
                     await expect(page.locator("#deviceChoices")).to_be_visible()
                     await expect(page.locator("#accessPurpose")).to_have_value("auto")
-                await expect(page.locator("#deviceLock")).to_have_text("Einrichtung beenden")
-                self.assertFalse(await page.evaluate("deviceAccess.active()"))
+                    if target == "poll":
+                        self.assertEqual(observed, [True])
+                else:
+                    await page.click("#deviceSetupTitle")
+                await expect(page.locator("#deviceCode")).to_be_hidden()
+                await expect(page.locator("#deviceList")).to_be_visible()
+                await expect(page.locator("#deviceLock")).to_have_text("Adminzugang beenden")
+                self.assertTrue(await page.evaluate("deviceAccess.active()"))
                 await page.click("#deviceLock")
-                await expect(page.locator("#deviceCode")).to_be_visible()
+                if terminal:
+                    await expect(page.locator("#worldStationRights")).to_be_hidden()
+                else:
+                    await expect(page.locator("#deviceCode")).to_be_visible()
                 self.assertFalse(await page.is_visible("#deviceList"))
+                self.assertFalse(await page.evaluate("deviceAccess.active()"))
             finally:
                 await browser.close()
 
@@ -456,16 +638,16 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                     await page.press("#deviceAdminPin", "Enter")
                 await expect(page.locator("#deviceAdminState")).to_contain_text("Aktiv bis")
                 await expect(page.locator("#mediaConnect")).to_be_visible()
-                label = "+ Gerät oder Quelle hinzufügen" if system else "+ Wiedergabegerät hinzufügen"
+                label = "+ Gerät oder Quelle hinzufügen"
                 await expect(page.locator("#mediaConnect")).to_have_text(label)
                 with patch.dict(service.library.providers, {}, clear=True):
                     await page.click("#openCinema")
                     await expect(page.locator("#cinemaNotice")).to_contain_text(
-                        "Bibliothek auswählen" if system else "Freigabe zur Quellenverwaltung")
+                        "Bibliothek auswählen")
                     await expect(page.locator("#cinemaNotice")).to_be_visible()
                     await expect(page.locator("#cinemaSetup")).to_be_visible()
                     await expect(page.locator("#cinemaSetup")).to_have_text(label)
-                    self.assertEqual(await page.locator("#cinemaSetupHelp").is_visible(), system)
+                    await expect(page.locator("#cinemaSetupHelp")).to_be_visible()
                     await page.click("#cinemaClose")
                 await page.click("#openCinema")
                 await expect(page.locator("#cinemaTarget option")).to_have_count(2)
@@ -478,7 +660,7 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await page.press("#mwCode", "Enter")
                 await expect(page.locator('#mwBody [data-kind="testtv"]')).to_be_visible()
                 self.assertEqual(await page.locator('#mwBody [data-kind="nas"],#mwBody [data-kind="plex"]').count(),
-                                 2 if system else 0)
+                                 2)
                 await page.click('#mwBody [data-kind="testtv"]')
                 await page.get_by_role("button", name="Verbindungsoptionen").click()
                 await expect(page.locator("#mwBody [data-test-media]")).to_have_count(2)

@@ -72,10 +72,10 @@ class Updater:
             geo.require(isinstance(value,dict))
             return value
 
-    def valid(self,p,slot,version,epoch,cfg):
-        return self.get(p,slot)[0]==version and self.active(p,epoch,cfg)
+    def valid(self,p,slot,version,epoch,cfg,*,operator=None):
+        return self.get(p,slot)[0]==version and self.active(p,epoch,cfg,operator=operator)
 
-    async def update(self,p,slot,version,epoch,cfg,k,cache):
+    async def update(self,p,slot,version,epoch,cfg,k,cache,*,operator=None):
         now=int(time.time())
         previous=cache.get(k,{})
         value,at=previous.get("data"),previous.get("at",0)
@@ -124,22 +124,22 @@ class Updater:
             elif k=="route" and data is not None:
                 # Avoid repeated requests to the public routing service during outages.
                 due=max(due,now+3600)
-        if not self.valid(p,slot,version,epoch,cfg):
+        if not self.valid(p,slot,version,epoch,cfg,operator=operator):
             return
         with self.db:
             self.db.execute("INSERT OR REPLACE INTO location_cache VALUES(?,?,?,?,?,?,?,?)",
                             (p,slot,k,at,due,failures,error,json.dumps(value)))
         cache[k]=dict(kind=k,at=at,due=due,data=value,failures=failures,error=error)
 
-    async def refresh(self,p,slot,version,*,manual=False,route=False):
+    async def refresh(self,p,slot,version,*,manual=False,route=False,operator=None):
         async with self.lock:
             actual,epoch,cfg=self.get(p,slot)
-            if (not cfg or actual!=version or cfg["mode"]=="local" or not self.active(p,epoch,cfg)
+            if (not cfg or actual!=version or cfg["mode"]=="local" or not self.active(p,epoch,cfg,operator=operator)
                     or not manual and cfg["mode"]!="auto"):
                 return
             cache=self.cache(p,slot)
             for k in self.kinds(cfg,route):
-                if not self.valid(p,slot,version,epoch,cfg):
+                if not self.valid(p,slot,version,epoch,cfg,operator=operator):
                     return
                 if route and k not in ("center","target","route"):
                     continue
@@ -147,12 +147,12 @@ class Updater:
                 force=manual and k not in ("center","target","route")
                 if prev and time.time()<prev["due"] and (not force or prev["failures"] or time.time()<prev["at"]+60):
                     continue
-                await self.update(p,slot,version,epoch,cfg,k,cache)
+                await self.update(p,slot,version,epoch,cfg,k,cache,operator=operator)
                 if not manual:
                     if self.requests:
                         return
                     await asyncio.sleep(.35)
-            if cfg["alerts"] and self.valid(p,slot,version,epoch,cfg):
+            if not operator and cfg["alerts"] and self.valid(p,slot,version,epoch,cfg,operator=operator):
                 self.alert(p,slot,cfg,cache,datetime.now(geo.zone(cfg["zone"])))
 
     def alert(self,p,slot,cfg,cache,now):
@@ -196,7 +196,7 @@ class Updater:
         for key in list(self.requests):
             request=self.requests.pop(key,None)
             if request and request[2]>=time.monotonic():
-                await self.batch(*key,request[0],manual=True,route=request[1])
+                await self.batch(*key,request[0],manual=True,route=request[1],operator=request[3])
         for p,slot,version in self.db.execute("SELECT project,slot,version FROM locations").fetchall():
             if self.requests:
                 break

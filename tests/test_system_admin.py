@@ -172,7 +172,7 @@ class SystemAdmin(voices.Rig, unittest.IsolatedAsyncioTestCase):
         service.pull.assert_not_called()
         self.assertEqual(self.policy, self.d.policy.view(self.p))
 
-    async def test_apartment_preserves_authorized_readings_and_limits_manual_placement(self):
+    async def test_manual_apartment_reads_with_device_cap_and_only_in_confirmed_tab(self):
         from app.nodes import catalog, twin
         from app.wled import protocol
 
@@ -192,7 +192,11 @@ class SystemAdmin(voices.Rig, unittest.IsolatedAsyncioTestCase):
         async def view(kind, proof=None):
             return await self.api("desk?project=" + self.p + "&apartment=" + kind + "&lights=1", proof)
 
-        self.assertEqual((await view("live")).status, 403)
+        self.assertEqual((await view("live", "")).status, 403)
+        target, = (await (await view("live")).json())["devices"]
+        self.assertEqual(target["light"]["brightness"], 65)
+        self.assertEqual(target["level"], 3)
+        self.d.wled.call.reset_mock()
         placement = await (await view("layout")).json()
         self.assertTrue(placement["layout"])
         self.assertFalse(placement["sensors"])
@@ -203,8 +207,9 @@ class SystemAdmin(voices.Rig, unittest.IsolatedAsyncioTestCase):
         mixed = await (await view("live")).json()
         target, = mixed["devices"]
         self.assertTrue(target["canPlace"])
-        self.assertNotIn("light", target)
-        self.assertEqual(target["level"], 0)
+        self.assertEqual(target["light"]["brightness"], 65)
+        self.assertEqual(target["level"], 3)
+        self.d.wled.call.reset_mock()
         self.assertFalse((await (await view("live", "")).json())["devices"])
         self.d.wled.call.assert_not_awaited()
         self.cap(3)
@@ -214,7 +219,7 @@ class SystemAdmin(voices.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(target["light"]["brightness"], 65)
         self.assertFalse(lamp.writes)
 
-    async def test_only_dormant_preferences_no_model_run_or_background_planning(self):
+    async def test_manual_retest_needs_confirmation_and_keeps_background_planning_off(self):
         async def preference():
             return await self.act("modelPolicy", level=3, dialog="auto", voice="auto",
                                   config=self.model.manager.signature[:12], version=0)
@@ -226,8 +231,15 @@ class SystemAdmin(voices.Rig, unittest.IsolatedAsyncioTestCase):
             await self.sign()
             self.assertEqual((await self.confirm(await preference())).status, 200)
             self.assertEqual(model_control.settings(self.d, self.p)["effective"], 0)
-            self.assertEqual((await self.act("modelRetest", config=self.model.manager.signature[:12], version=1)).status, 422)
-            start.assert_not_called()
+            args = dict(config=self.model.manager.signature[:12], version=1)
+            self.assertEqual((await self.api("desk", "", project=self.p, action="modelRetest", **args)).status, 422)
+            with patch.object(self.d, "automation", True):
+                preview = await self.act("modelRetest", **args)
+                self.assertEqual((await self.confirm(preview, "wrong")).status, 422)
+                start.assert_not_called()
+                self.assertEqual((await self.confirm(await self.act("modelRetest", **args))).status, 200)
+                start.assert_awaited_once()
+                self.assertEqual(model_control.settings(self.d, self.p)["effective"], 0)
         self.d.automation = True
         hours = dict(dayplan.DEFAULT, start=9, stop=16, buffer=20, weekend=True)
         rev = self.d.ops.companion.state(self.p)["hoursRev"]

@@ -121,7 +121,7 @@ def items(db, p, *, reference=False):
 
 
 def access(d, p, *tools):
-    return all(d.policy.limit(p, t) >= 1 for t in tools)
+    return all(d.policy.manual_limit(p, t) >= 1 for t in tools)
 
 
 def graph(d, p, *, own_only=False):
@@ -283,7 +283,7 @@ def graph(d, p, *, own_only=False):
                 r["created"] + 3600,
             )
     docs = []
-    if d.policy.limit(p, "files") >= 2 and d.shelf.epoch(p):
+    if d.policy.manual_limit(p, "files") >= 2 and d.shelf.epoch(p):
         docs = [
             dict(r)
             for r in db.execute(

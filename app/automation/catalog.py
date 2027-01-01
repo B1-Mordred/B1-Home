@@ -87,7 +87,10 @@ def inventory(h, p, *, manual=False, session=None):
     d = h.d
     now = time.monotonic()
     stage = h.manual_level(p, session) if manual else h.level(p)
-    admin = d.device_admin(p, session) if manual and session else None
+    if not manual:
+        from .. import manual as controls
+        session = controls.session(d, p)
+    admin = d.device_admin(p, session) if session else None
     if not stage:
         return {}, {}
     rooms = d.nodes.rooms(p)
@@ -150,7 +153,7 @@ def inventory(h, p, *, manual=False, session=None):
             )
     for r in d.wled.rows(p):
         key = lan.key("wled", r["board"]["mac"])
-        cap = d.rights.level(p, "wled", r, admin=admin) if manual else d.wled.level(p, r)
+        cap = d.rights.level(p, "wled", r, admin=admin) if manual else d.wled.level(p, r, session=session)
         seen = d.wled.discovery.seen.get(r["board"]["mac"])
         status = (
             bool(seen.get("available") and seen["board"] == r["board"])
@@ -289,7 +292,7 @@ def inventory(h, p, *, manual=False, session=None):
                 add(dev, driver.kind, r["name"], r["room"], driver.title, 3, True,
                     "Überwachung aktiv", sorted(fields), fields, [r["incarnation"], access.serial, rule["ref"]],
                     measurementChannel=True)
-    for r in d.adapters.state(p)["devices"]:
+    for r in d.adapters.state(p, setup=session)["devices"]:
         if not r["saved"]:
             continue
         key = r["id"]

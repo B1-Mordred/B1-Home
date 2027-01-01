@@ -43,8 +43,10 @@ def allowed(d, p, session=None):
     return candidates(d, p, session)[1]
 
 
-def profiles(d, p):
-    if d.policy.limit(p, "speakers") < 3 or not d.front.speakers.available:
+def profiles(d, p, session):
+    # Assigning a source does not open a voice input or change its runtime limits.
+    if (not d.front.speakers.available or
+            d.policy.limit(p, "speakers") < 3 and not d.device_admin(p, session)):
         return []
     return [
         {"id": v.ident, "name": v.name}
@@ -103,8 +105,7 @@ async def browser(service, a, data):
         "plexServers",
     ):
         raise ValueError()
-    # A confirmed personal device admin may work on receivers even if
-    # management of libraries and voice permissions is not available.
+    # A retained media ticket is valid only for its originally verified scope.
     devices_only = a.devices_only()
     if devices_only and (action in ("plexLogin", "plexServers", "catalog")
                          or action in ("register", "rights", "remove") and args.get("group") != "targets"
@@ -114,7 +115,7 @@ async def browser(service, a, data):
         args = {"allowed": allowed(d, p, s if owner else None)}
     if action in ("register", "rights"):
         ids = args.get("voices", [])
-        visible = set() if devices_only else {v["id"] for v in profiles(d, p)}
+        visible = set() if devices_only else {v["id"] for v in profiles(d, p, s)}
         if not isinstance(ids, list) or not set(ids) <= visible:
             raise ValueError()
         args["voices"] = sorted(set(ids))
@@ -130,7 +131,7 @@ async def browser(service, a, data):
             raise ValueError()
 
     if action == "catalog":
-        if not d.owner_setup_eligible(p, s):
+        if not d.manual_setup_eligible(p, s):
             raise ValueError()
         answer = await service.catalogs.configure(a, args, recheck)
         recheck()
@@ -182,9 +183,9 @@ async def browser(service, a, data):
         if devices_only:
             answer = dict(devicesOnly=True, online=False, folders=[],
                           entries=[r for r in answer["entries"] if r["group"] == "targets"])
-        s["mediaCatalogs"] = service.catalogs.describe(p, answer["entries"], d.owner_setup_eligible(p, s))
+        s["mediaCatalogs"] = service.catalogs.describe(p, answer["entries"], d.manual_setup_eligible(p, s))
         display.configured([row for row in answer["entries"] if row["group"] == "targets"])
-        answer["profiles"] = [] if devices_only else profiles(d, p)
+        answer["profiles"] = [] if devices_only else profiles(d, p, s)
         visible = {v["id"] for v in answer["profiles"]}
         s["mediaProfiles"] = frozenset(visible)
         for row in answer["entries"]:

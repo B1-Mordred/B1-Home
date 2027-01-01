@@ -456,8 +456,14 @@ class Speakers:
             p = self.local(sid)
             if data.get("project") != p:
                 raise ValueError()
-            if action in ("list", "speechLevel"):
-                with device_admin.select(self.front.sessions[sid], req.headers.get("X-B1-Devices", "")):
+            if action in ("list", "speechLevel", "speechReset", "speechRoom", "inbox", "collect",
+                          "direct", "personalCode", "stations", "join", "legacy", "remove", "update",
+                          "arm", "remember", "benchmark", "speechCompare", "begin", "save"):
+                session = self.front.sessions[sid]
+                with device_admin.select(session, req.headers.get("X-B1-Devices", "")):
+                    await device_admin.confirm_pin(self.front.desk, p, session, data)
+                    if self.local(sid) != p or self.front.sessions[sid] is not session:
+                        raise ValueError()
                     return web.json_response(await self.manage(sid, p, action, data))
             return web.json_response(await self.manage(sid, p, action, data))
         except SpeakerUnavailable:
@@ -669,6 +675,7 @@ class Speakers:
                 or epoch != self.front.desk.policy.view(p)["epoch"]
             ):
                 raise ValueError()
+            device_admin.recheck(self.front, data)
             self.front.desk.policy.require(p, "speakers", 1)
             if not ready:
                 raise SpeakerUnavailable()
@@ -699,13 +706,16 @@ class Speakers:
         elif action == "begin":
             if data["consent"] is not True:
                 raise ValueError()
-            self.front.desk.policy.require(p, "speakers", 1)
+            operator = device_admin.current(self.front.desk, p, self.front.sessions[sid])
+            if not operator:
+                self.front.desk.policy.require(p, "speakers", 1)
             details = profiles.details(data)
-            self.lock()
+            self.lock(keep_browser=True)
             self.enrollment = dict(
                 sid=sid,
                 p=p,
                 details=details,
+                operator=operator,
                 expires=time.monotonic() + 240,
                 epoch=self.front.desk.policy.view(p)["epoch"],
                 rows=[],
@@ -714,10 +724,12 @@ class Speakers:
             return self.prompt(self.enrollment)
         elif action == "save":
             e = self.current(sid, p, data["token"])
+            if e.get("operator") and device_admin.current(self.front.desk, p, self.front.sessions[sid]) is not e["operator"]:
+                raise ValueError()
             if "test" in e or len(e["rows"]) != 3 or e["busy"]:
                 raise ValueError()
             self.vault.enroll(p, e["details"], e["rows"])
-            self.lock()
+            self.lock(keep_browser=True)
         else:
             raise ValueError()
         self.front.desk.schedule.log(
@@ -749,6 +761,8 @@ class Speakers:
             or e["epoch"] != self.front.desk.policy.view(p)["epoch"]
         ):
             raise ValueError()
+        if e.get("operator"):
+            e["operator"].verify(self.front.desk, p, self.front.sessions[sid])
         return e
 
     @staticmethod

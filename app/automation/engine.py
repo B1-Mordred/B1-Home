@@ -62,12 +62,17 @@ class Engine:
             return 4
         return self.d.policy.view(p)["level"]
 
-    def level(self, p):
+    def project_level(self, p):
         return min(self.manual_level(p), *(self.d.policy.limit(p, t) for t in ("nodes", "home", "house")))
+
+    def level(self, p):
+        from .. import manual
+        operator = manual.session(self.d, p)
+        return self.manual_level(p, operator) if operator else self.project_level(p)
 
     def auto(self, p):
         return (
-            min(self.level(p), self.d.policy.limit(p, "rules"))
+            min(self.project_level(p), self.d.policy.limit(p, "rules"))
             if self.d.automation
             else 0
         )
@@ -256,7 +261,7 @@ class Engine:
 
     def learn(self, p):
         return (
-            self.level(p) >= 2
+            self.project_level(p) >= 2
             and self.d.policy.limit(p, "memory") >= 2
             and self.d.front.mind.learn
             and self.items(p, "config").get("learn", True)

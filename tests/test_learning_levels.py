@@ -153,13 +153,21 @@ class GlobalLearning(voices.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.windows(), {self.p: 1})
         self.assertEqual(self.d.policy.view(self.p)["level"], 0)
 
-    async def test_personal_device_pin_is_not_system_administration(self):
+    async def test_confirmed_personal_admin_may_manage_learning_without_starting_it_on_login(self):
         self.pin = personal.DeviceAdmin.pin
         self.ident = self.register(rights=[])
         self.assertEqual(await personal.DeviceAdmin.change(self, self.pin), 200)
         await personal.DeviceAdmin.unlock(self)
+        initial = await self.status()
+        self.assertTrue(initial["master"]["canManage"])
+        self.assertFalse(initial["active"] or self.s["voiceMemory"])
+        await self.change("systemStartAll", reject=True, code="wrong")
+        await self.change("systemStartAll", reject=True, proof="")
+        self.assertTrue((await self.change("systemStartAll"))["active"])
+        await self.change("systemStop")
+        await self.change("master", enabled=True)
+        await self.api("personal", action="endDevices")
         self.assertFalse((await self.status())["master"]["canManage"])
-        await self.change("systemStartAll", reject=True)
         await self.change("master", enabled=False, reject=True)
 
     async def test_verified_browser_and_b1_speech_with_learning_tools_at_zero(self):

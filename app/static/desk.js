@@ -164,7 +164,7 @@
     const scoped=["nodes","world","life","inventory","assistance","locations","rooms","personal",
       "partner","overview","dimensions","apps","flows"].includes(id);
     const revoked=(loaded||scoped)&&state.policy.epoch!==s.policyEpoch||
-      ["dimensions","partner"].includes(id)&&!s.partner;
+      ["dimensions","partner"].includes(id)&&!s.partner&&!s.deviceAdmin?.system;
     if(!s.desk||state.project!==s.project||revoked){window.deskReset();return;}
     if(state.policy.epoch!==s.policyEpoch||state.policy.level!==s.level){
       policyStale=true;
@@ -218,7 +218,8 @@
   for(const id of ["toolApp","taskApp"])options(id,apps);
   const pending=new Set();
   async function sendAction(action,data={},current=()=>true){
-    const mark=epoch,signal=ctrl?.signal;
+    const mark=epoch,signal=ctrl?.signal,proof=deviceAccess.forRequest("desk");
+    const isCurrent=()=>mark===epoch&&panel.open&&!signal?.aborted&&proof===deviceAccess.forRequest("desk");
     const status=action==="equipment"&&data.verb==="status"||action==="location"&&data.verb==="read"||action==="world"&&["pulse","view"].includes(data.verb);
     // The server owns a single session lock. Let an in-flight read finish before
     // sending the original action once. Stops always bypass this wait.
@@ -227,7 +228,7 @@
         const wait=[...pending].filter(p=>status||p.status);
         if(!wait.length)break;
         await Promise.allSettled(wait.map(p=>p.request));
-        if(mark!==epoch||!panel.open||signal?.aborted||!current())throw new DOMException("Abbruch","AbortError");
+        if(!isCurrent()||!current())throw new DOMException("Abbruch","AbortError");
       }
     }
     const request=api("desk",{...data,action,project:state.project},signal).then(r=>r.json());
@@ -235,7 +236,7 @@
     pending.add(entry);
     try{
       const out=await request;
-      if(mark!==epoch||!panel.open)throw new DOMException("Abbruch","AbortError");
+      if(!isCurrent())throw new DOMException("Abbruch","AbortError");
       return out;
     }finally{pending.delete(entry);}
   }
@@ -308,6 +309,10 @@
     if(state&&s.project!==state.project){window.deskReset();return;}
     if(proof!==deviceAccess.forRequest("desk")){deviceReload=true;return;}
     deviceAccess.status(s.deviceAdmin);
+    // A confirmed change of project permissions can invalidate the login.
+    // The returned ordinary view already reflects that change. Loading it
+    // twice would erase the success message and the new project limits.
+    if(mark!==epoch||!panel.open||s.deviceAdmin?.active&&proof!==deviceAccess.forRequest("desk"))return;
     deviceReload=false;
     if(state&&state.policy.epoch!==s.policy.epoch)$("ownerCode").value="";
     state=s;policyStale=false;
@@ -419,12 +424,45 @@
     deviceReload=false;
     run(reload);
   };
+  function leaveAdminView(){
+    // Only keep a draft typed into an empty editor and unset tool preferences.
+    // Never carry loaded data, passwords or open confirmations into another view.
+    const project=state.project,policy=state.policy.epoch,session=noteSession;
+    const draft=!original&&!savedEditor.body&&!savedEditor.path&&editorDirty()?
+      {body:val("editor"),path:val("targetFile")}:null;
+    const caps=capDraft;
+    if((!draft&&!caps)||!active||project!==settingsProject){window.deskReset();return;}
+    reset();
+    show("overview");
+    run(async()=>{
+      const mark=epoch;
+      await reload();
+      if(mark!==epoch||session!==noteSession||project!==settingsProject||
+          state?.project!==project||state.policy.epoch!==policy||!panel.open)return;
+      if(caps){capDraft=caps;renderControl(state);}
+      if(draft){
+        $("editor").value=draft.body;
+        $("targetFile").value=draft.path;
+        editorSize();
+      }
+      show(draft?"tools":"control");
+      return "Adminzugang beendet. Dein ungespeicherter Entwurf bleibt in diesem Tab.";
+    });
+  }
   window.onDeviceAccessLost=()=>{
     if(state?.deviceAdmin?.active){
       // Drop controls now, even when another view or a modal is on top.
-      // Keep unrelated drafts and let any in-flight save finish normally.
-      if(state.deviceAdmin.system&&panel.dataset.section==="locations")locations.reset();
-      state.deviceAdmin={...state.deviceAdmin,active:false,system:false,seconds:0};
+      // Sensitive administrative views must not survive expiry or a lock.
+      // Keep unrelated editor drafts when only the device controls were open.
+      const loaded=original||savedEditor.body||val("screenText")||$("programResult").textContent||
+        $("publicReport").textContent||!$("dynamicImage").hidden||!$("desktopImage").hidden;
+      if(loaded||["inventory","assistance","locations","world","life","partner","dimensions",
+          "personal","apps","flows","rooms","tools","scripts","investigate"].includes(panel.dataset.section)){
+        leaveAdminView();
+        window.cinemaUI?.adminEnded();
+        return;
+      }
+      state.deviceAdmin={...state.deviceAdmin,active:false,system:false,personal:false,seconds:0};
       state.deviceSetup=null;
       renderAdmin(state.deviceAdmin);renderDeviceSetup(null);
       directory.reset();vacuum.reset();nodes.reset();wled.reset();house.reset();
@@ -439,21 +477,21 @@
     $("deviceAdminPin").value=$("systemCode").value="";
     $("systemUnlock").hidden=enabled;
     if(enabled)$("systemUnlock").open=false;
-    $("deviceAdminTitle").textContent=admin?.system?"Systemadministrator":"Geräte als Admin";
+    $("deviceAdminTitle").textContent=admin?.system?"Systemadministrator":"Adminzugang";
     $("deviceAdminState").textContent=enabled?
       "Aktiv bis "+new Date(Date.now()+admin.seconds*1000).toLocaleTimeString("de-DE"):
       admin?.configured?"Persönliche Stufe 4":"Adminzugang gesperrt";
     $("deviceAdminHint").textContent=admin?.system?
-      "Mit B1-Anmeldecode bestätigt. Du kannst im aktuellen Projekt Geräte einrichten und direkt bedienen. KI und Automatik behalten ihre Grenzen.":
-      enabled?"Die persönliche Freigabe gilt in diesem Tab und Projekt. Für andere Zugänge brauchst du den B1-Anmeldecode. Der Wechsel zur Einrichtung beendet die persönliche Freigabe.":
-      "Mit dem B1-Anmeldecode erhältst du Systemzugang. Alternativ kannst du als bestätigter Admin der Stufe 4 Geräte für 15 Minuten mit deinem persönlichen Code bedienen.";
+      (admin.personal?"Bestätige Änderungen mit deiner Admin-PIN oder dem B1-Anmeldecode. ":"Mit B1-Anmeldecode bestätigt. ")+
+        "Du verwaltest in diesem Tab das System, die Nutzer und Geräte im aktuellen Projekt. KI, Sprache und Automatik behalten ihre Grenzen.":
+      "Der B1-Anmeldecode oder die PIN eines bestätigten Adminprofils der Stufe 4 öffnet die Systemverwaltung. Mit der PIN gilt sie 15 Minuten im aktuellen Projekt.";
     $("deviceAdminProfile").hidden=enabled||!!admin?.configured;
     $("deviceAdminLabel").hidden=$("deviceAdminUnlock").hidden=enabled||!admin?.configured;
     $("deviceAdminLock").hidden=!enabled;
     $("deviceAdminList").hidden=!enabled||!state.discovery?.level;
     $("deviceSetupTitle").textContent=enabled?"Andere Zugänge und Automatik verwalten":"Lokale Geräteeinrichtung · Stufe 4";
     $("deviceSetupHint").hidden=!!admin?.system;
-    $("deviceUnlock").textContent=enabled&&!admin?.system?"Zur Einrichtung wechseln · 5 Minuten":"Einrichtung freigeben";
+    $("deviceUnlock").textContent="Einrichtung freigeben";
     $("deviceSetupRights").textContent=enabled?
       "Du kannst die Geräte direkt bedienen. Gespeicherte Freigaben gelten zusätzlich für andere Zugänge oder nach Ende des Adminzugangs.":
       "Einrichten allein erlaubt keine Bedienung. Als Admin kannst du Geräte direkt bedienen. Andere Zugänge und die Automatik einzeln freigeben.";
@@ -521,7 +559,7 @@
     await reload();
     if(mark!==epoch||!state?.deviceAdmin?.active)return;
     $("deviceAdminList").hidden?$("deviceAdminLock").focus():$("deviceAdminList").focus();
-    return "Adminzugang aktiv. Du kannst jetzt Geräte einrichten und direkt bedienen.";
+    return "Systemadministrator aktiv. Die KI-Rechte bleiben unverändert.";
   });
   async function endAdmin(){
     try{await deviceAccess.lock();}
@@ -531,7 +569,6 @@
   bind("deviceAdminLock",endAdmin);
   function renderDeviceSetup(status){
     clearTimeout(setupTimeout);
-    if(state?.deviceAdmin?.active&&!state.deviceAdmin.system&&state.policy.level<4)status=null;
     const seconds=status?.rightsSeconds||0;
     if(!status){accessIntent=null;clearStationAccess();}
     clearAccessList();
@@ -551,19 +588,11 @@
     $("deviceCode").value="";
     const scope=accessScope,intent=accessIntent,section=sectionVersion;
     const project=state.project,policy=state.policy.epoch,request=ctrl;
-    const finishSwitch=verb==="unlock"?deviceAccess.pinSwitch():null;
-    const reply=await sendAction("deviceSetup",{verb,code});
-    // A confirmed switch ends the PIN. Discard its controls and lists before
-    // requesting fresh data. Only the original destination can be reopened.
-    const switched=reply?.rightsSeconds>0&&finishSwitch?.();
-    await reload(switched&&!!scope);
+    await sendAction("deviceSetup",{verb,code});
+    await reload();
     if(verb==="unlock"&&ctrl===request&&section===sectionVersion&&state?.project===project&&
-        state.policy.epoch===policy&&!$("controlAccess").hidden){
-      if(switched&&!deviceAccess.active()&&state.deviceSetup?.rightsSeconds>0){
-        if(scope)await world.reopenAccess(scope);
-        else if(intent)await window.openDeviceAccess(intent.mode,intent.profile,intent.media);
-      }else if(!finishSwitch&&scope===accessScope&&intent===accessIntent&&(scope||intent))await deviceList();
-    }
+        state.policy.epoch===policy&&!$("controlAccess").hidden&&
+        scope===accessScope&&intent===accessIntent&&(scope||intent))await deviceList();
     return verb==="unlock"?"Lokale Einrichtung freigegeben.":"Lokale Einrichtung beendet.";
   }
   bind("deviceUnlock",()=>deviceSetup("unlock"));
@@ -724,7 +753,7 @@
     const preview=[state.project,accessLabel("accessDevice"),accessLabel("accessActor"),
       accessLabel("accessDuration"),$("accessState").textContent,$("accessNote").textContent].join("\n");
     if(scope&&args.actor!==scope.key)return "Bitte das gewählte Terminal prüfen.";
-    if(!args.code)return "Lokalen Anmeldecode eingeben.";
+    if(!args.code)return deviceAccess.credential()+" erforderlich.";
     if(!await confirmAction(preview)||!panel.open||$("controlAccess").hidden||scope!==accessScope)return "Verworfen.";
     const answer=await sendAction("deviceRights",args);
     await reload();
@@ -741,7 +770,7 @@
         $("preview").textContent="";
         resolve(box.returnValue==="yes");
       };
-      openConfirmation(box);
+      openConfirmation(box,true);
     });
   }
   async function change(op,data={}){
@@ -970,7 +999,7 @@
         const reasons=[];
         if(s.initiative.stopped){
           reasons.push("Der Notstopp ist aktiv.");
-        }else{
+        }else if(!s.deviceAdmin?.system){
           if(s.policy.maximum<3)reasons.push("Globale Obergrenze auf "+s.policy.maximum+".");
           if(s.policy.level<Math.min(3,s.policy.maximum))reasons.push("Projektstufe auf "+s.policy.level+".");
           if(s.policy.tools.plan<3)reasons.push("Aufträge auf "+s.policy.tools.plan+".");
@@ -987,7 +1016,7 @@
         $("aiSaveReason").textContent=s.initiative.stopped?"Speichern gesperrt. Der Notstopp ist aktiv.":
           !inactive?"Die bestätigte Auswahl verändert keine Werkzeugrechte.":
           "Aufträge wirksam auf "+p.planLimit+". "+(canConfigure?
-            "Du kannst die Vorgabe mit Anmeldecode speichern. Aktiv wird sie erst ab Stufe 2.":
+            "Du kannst die Vorgabe mit Code speichern. Aktiv wird sie erst ab Stufe 2.":
             "Speichern erfordert Systemzugang, Aufträge ab Stufe 2 oder die wirksame Projektstufe 4.");
         const asr=manager.speech,counts=asr?.counts;
         $("aiSpeech").textContent=counts?["Spracherkennung · "+(asr.available.includes("nano")?"Cohere Nano":"Whisper"),
@@ -1143,14 +1172,15 @@
     withdrawal(s.deviceWithdrawal);
     $("accessReason").textContent=(s.initiative.stopped?"Notstopp aktiv. ":"")+
       "Wirksame Projektstufe "+s.policy.level+" · globale Obergrenze "+s.policy.maximum+
-      ". Wähle „Geräte als Admin“ mit B1-Anmeldecode oder persönlichem Code. Die bisherige Einrichtungsfreigabe erfordert Projektstufe 4." +
+      ". Wähle „Adminzugang“ mit B1-Anmeldecode oder persönlichem Code. Die bisherige Einrichtungsfreigabe erfordert Projektstufe 4." +
       (s.deviceWithdrawal?" Bestehende Rechte kannst du hier widerrufen.":"");
     if(panel.dataset.section==="assistance")assistant.enter();
     if(panel.dataset.section==="locations")locations.enter();
     if(panel.dataset.section==="inventory")inventory.enter();
     if(panel.dataset.section==="life")life.enter(s.project);
     const worldReady=panel.dataset.section==="world"?world.enter(s.project):null;
-    $("dimensionNav").hidden=!s.partner?.available||s.initiative.stopped||Math.min(s.policy.level,s.policy.tools.partner,s.policy.tools.memory)<2;
+    $("dimensionNav").hidden=!s.partner?.available||s.initiative.stopped||
+      !s.deviceAdmin?.system&&Math.min(s.policy.level,s.policy.tools.partner,s.policy.tools.memory)<2;
     window.consoleUI.project(s);
     $("panic").disabled=$("applyCaps").disabled=s.initiative.stopped;
     rooms.render(s);
@@ -1473,14 +1503,14 @@
     return val("editor")!==savedEditor.body||val("targetFile")!==savedEditor.path;
   }
   async function replaceEditor(text,path,source=null){
-    const mark=epoch;
+    const mark=epoch,proof=deviceAccess.forRequest("desk");
     // Evaluate the draft after the read, including edits made while waiting.
     if(editorDirty()){
       const replacement=text?"Ersetzen durch "+(path||"gelesenen Text")+"?\n\n"+text.slice(0,600):"Editor leeren?";
       if(!await window.askSetting($("editor"),"Ungespeicherten Entwurf verwerfen?",
           replacement+"\n\nMit Abbrechen bleibt der bisherige Entwurf erhalten."))return false;
     }
-    if(mark!==epoch||!panel.open||ctrl?.signal.aborted)return false;
+    if(mark!==epoch||!panel.open||ctrl?.signal.aborted||proof!==deviceAccess.forRequest("desk"))return false;
     original=source;
     clearScreenText();
     clearComparison();

@@ -415,7 +415,7 @@ window.partnerUI=({panel,sendAction,confirmAction,action,bind,options,block,relo
     }
     lab=q;project=s.project;
     cadEpoch=s.policy.epoch;canCopy=s.writes;
-    cadAllowed=Math.min(s.policy.level,...["partner","memory","files","cad"].map(k=>s.policy.tools[k]??0))>=2;
+    cadAllowed=!!s.deviceAdmin?.system||Math.min(s.policy.level,...["partner","memory","files","cad"].map(k=>s.policy.tools[k]??0))>=2;
     if(!cadAllowed)set("CadFile","");
     $("labCadBrowse").disabled=!cadAllowed;
     empty("labCadOptions");$("labCadPicker").hidden=true;cadHint();

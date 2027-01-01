@@ -11,7 +11,7 @@ from contextlib import nullcontext, suppress
 import aiohttp
 from aiohttp import WSMsgType, web
 
-from .. import authority, optics, pixels, vision
+from .. import authority, device_admin, optics, pixels, vision
 from ..common import fail
 from ..nodes import catalog as c
 from ..protected_text import spoken_secret
@@ -124,6 +124,10 @@ class Hub:
             scope = self.scope(sid)
             if data.get("project") != scope.project:
                 raise ValueError()
+            if op in ("arm", "faceBegin", "faceDelete"):
+                await device_admin.confirm_pin(self.desk, scope.project, self.front.sessions[sid], data)
+                if self.scope(sid) != scope:
+                    raise ValueError()
             if op == "situations":
                 now = time.monotonic()
                 rows = situations.visible(self, scope)

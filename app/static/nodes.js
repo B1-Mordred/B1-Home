@@ -113,7 +113,7 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
     const reason=!m?.compatible?"Zuerst ein passendes Image wählen.":
       !old?"Keine aktive, geprüfte Vorversion für dieses Gerät vorhanden.":
       old.version===m.version?"Das gewählte Image ist bereits die aktive Version.":
-      !(d.firmwareLevel>=4)?"Für die Wiederherstellung ist auch für Gerät und Firmware Stufe 4 erforderlich.":
+      !d.canRecover?"Die automatische Wiederherstellung erfordert Stufe 4 für Projekt, Gerät, Smart Home und Firmware.":
       d.flashBusy?"Gerät oder USB ist noch belegt.":"";
     $("nodeRecoverHint").textContent=reason;
     $("nodeRecover").disabled=!!reason;
@@ -144,7 +144,8 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
       const busy=d.state!=="Bereit"||!!d.rule||!!d.command;
       $("nodeSet").disabled=busy||!d.control;
       $("nodeSet").title=d.control?"":deviceAccess.controlHint("den Ausgang",d.cap,3);
-      $("nodeRule").disabled=busy||d.level<3;
+      $("nodeRule").disabled=busy||!d.canArm;
+      $("nodeRule").title=d.canArm?"":"Für Regeln sind eine Automatikfreigabe und mindestens Stufe 3 erforderlich.";
     }
     version();draw();live();
   }

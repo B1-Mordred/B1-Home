@@ -113,8 +113,11 @@ def rights(d, p, steps, n):
             d.policy.require(p, k, n)
     if n < required:
         raise ValueError("Für automatische Kombinationen ist Stufe 4 erforderlich")
+    # Level two is an interactive rehearsal. Unattended routines remain
+    # subject to all configured project permissions.
+    require = d.policy.manual_require if n == 2 else d.policy.require
     for k in set(tools) | {"memory", "partner", "practice"}:
-        d.policy.require(p, k, n)
+        require(p, k, n)
     if not d.front.mind.learn or d.front.remote or d.initiative.private(p):
         raise ValueError()
     return tools

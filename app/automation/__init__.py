@@ -5,7 +5,7 @@ import json
 import secrets
 import time
 
-from .. import authority, plan_models
+from .. import authority, manual, plan_models
 from ..nodes import catalog as c
 from ..wled import protocol as v
 from . import catalog, logic
@@ -153,7 +153,7 @@ class Center(Engine):
 
     async def diagnose(self, p, s):
         self.verify_session(p, s)
-        rows = [r for r in self.d.wled.rows(p) if self.d.wled.level(p, r) >= 2]
+        rows = [r for r in self.d.wled.rows(p) if self.d.wled.level(p, r, session=s) >= 2]
         stamp = self.generation.get(p, 0)
 
         async def test(r):
@@ -175,8 +175,14 @@ class Center(Engine):
             if stamp == self.generation.get(p, 0) and r in self.d.wled.rows(p):
                 self.checks[p, key(r)] = (time.monotonic(), ok, result)
 
-        for i in range(0, len(rows), 4):
-            await asyncio.gather(*(test(r) for r in rows[i : i + 4]))
+        if manual.active(self.d.policy, p):
+            # Keep administrative probes in the verified task. No capability
+            # is passed to the usual parallel workers or command scheduler.
+            for row in rows:
+                await test(row)
+        else:
+            for i in range(0, len(rows), 4):
+                await asyncio.gather(*(test(r) for r in rows[i : i + 4]))
         self.verify_session(p, s)
         _, devices = self.sources(p)
         problems = sum(r["online"] is False for r in devices.values())

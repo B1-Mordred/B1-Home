@@ -1,0 +1,499 @@
+"""Equal local controls, synthetic accounts, no shared AI permissions or network."""
+import asyncio
+import unittest
+from unittest.mock import AsyncMock, patch
+
+import test_device_admin as personal
+import test_location as location
+import test_speakers as voices
+import test_system_admin as system
+from app import authority, manual
+
+
+class ManualAccess(voices.Rig, unittest.IsolatedAsyncioTestCase):
+    pin = personal.DeviceAdmin.pin
+    api = personal.DeviceAdmin.api
+    tab = personal.DeviceAdmin.tab
+    change = personal.DeviceAdmin.change
+    unlock = personal.DeviceAdmin.unlock
+    end_devices = personal.DeviceAdmin.end_devices
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.d = self.front.desk
+        self.s = self.front.sessions[self.sid]
+        self.ident = self.register(rights=[])
+        self.cap(0)
+        self.assertEqual(await self.change(self.pin), 200)
+
+    async def sign(self, pin):
+        if pin:
+            await self.unlock()
+        else:
+            await system.SystemAdmin.sign(self)
+
+    async def request(self, **data):
+        response = await self.api(**data)
+        self.assertEqual(response.status, 200)
+        return await response.json()
+
+    async def test_real_logins_same_views_at_every_level_without_changing_permissions(self):
+        for level in (*range(5), None):
+            if level is None:
+                self.d.set_policy(self.p, 4, dict.fromkeys(authority.TOOLS, 0))
+            else:
+                self.cap(level)
+            policy = self.d.policy.view(self.p)
+            for pin in (True, False):
+                with self.subTest(level=level, personal=pin):
+                    await self.sign(pin)
+                    status = await (await self.api("status")).json()
+                    self.assertTrue(status["dialogLearning"]["master"]["canManage"])
+                    desk = await self.request()
+                    self.assertEqual(desk["policy"], policy)
+                    self.assertTrue(desk["deviceAdmin"]["system"])
+                    self.assertEqual(desk["deviceAdmin"]["personal"], pin)
+                    self.assertGreater(desk["deviceSetup"]["rightsSeconds"], 0)
+                    self.assertEqual((await self.request(action="inventory", verb="view"))["level"], 4)
+                    self.assertEqual((await self.request(action="inventory", verb="view", proof=""))["level"],
+                                     min(self.d.policy.limit(self.p, k) for k in ("inventory", "memory")))
+                    await self.end_devices()
+                    self.assertFalse((await self.request())["deviceAdmin"]["active"])
+                    self.assertEqual(self.d.policy.view(self.p), policy)
+        self.assertFalse(self.h.sources or self.up.requests)
+
+    async def test_direct_control_never_changes_policy_or_background_tasks(self):
+        await self.unlock()
+        policy = self.d.policy
+        self.d.set_policy("Getrennt", 0, {})
+        read = dict(action="inventory", verb="view")
+        with self.tab():
+            self.assertFalse(manual.active(policy, self.p))
+            with manual.controls(self.d, self.p, self.s) as grant:
+                self.assertTrue(manual.direct(self.s, grant, read))
+                for action in (dict(action="operate", kind="morning"), dict(action="start"),
+                               dict(action="operate", kind="delegate"), dict(action="timer"),
+                               dict(action="world", verb="control"), dict(action="monitor"),
+                               dict(action="operate", kind="unknown"), dict(read, auto=True),
+                               dict(action="nodes", verb="rule"), dict(read, project="Getrennt")):
+                    self.assertFalse(manual.direct(self.s, grant, action))
+                for tool in authority.TOOLS:
+                    self.assertEqual(policy.manual_limit(self.p, tool), 4)
+                    self.assertEqual(policy.manual_limit(self.p, tool, 1), 1)
+                    self.assertEqual(policy.limit(self.p, tool), 0)
+                    self.assertEqual(policy.manual_limit("Getrennt", tool), 0)
+                self.assertFalse(self.d.house.auto(self.p))
+                self.assertFalse(self.d.ops.morning_allowed(self.p, False))
+
+                async def worker():
+                    return policy.manual_limit(self.p, "inventory")
+
+                self.assertEqual(await asyncio.create_task(worker()), 0)
+                await self.end_devices()
+                self.assertFalse(manual.active(policy, self.p))
+                self.assertEqual(policy.manual_limit(self.p, "inventory"), 0)
+        self.assertFalse(self.h.sources or self.up.requests)
+
+    async def draft(self, name):
+        value = dict(name=name, code=name, kind="supply", unit="Stück", amount=8, place="Regal A", minimum=5)
+        return await self.request(action="inventory", verb="create", value=value)
+
+    async def test_confirm_reopen_and_revoke_for_each_identity(self):
+        initial = self.d.policy.view(self.p)
+        for pin in (True, False):
+            await self.sign(pin)
+            name = "M3X" if pin else "M4X"
+            draft = await self.draft(name)
+            self.assertTrue(draft["sensitive"])
+            self.assertIn((await self.api(action="confirm", token=draft["token"], code="wrong")).status, (403, 422))
+            new = await self.draft(name)
+            self.assertIn((await self.api(action="confirm", token=new["token"], code=self.code, proof="")).status,
+                          (403, 422))
+            pending = await self.draft(name)
+            await self.end_devices()
+            await self.sign(pin)
+            self.assertIn((await self.api(action="confirm", token=pending["token"], code=self.code)).status, (403, 422))
+            draft = await self.draft(name)
+            await self.request(action="confirm", token=draft["token"], code=self.code)
+            await self.end_devices()
+            self.assertEqual(await self.request(action="inventory", verb="view"), dict(level=0))
+            await self.sign(not pin)
+            rows = (await self.request(action="inventory", verb="view"))["items"]
+            row, = [r for r in rows if r["code"] == name]
+            self.assertEqual(row["stock"], 8)
+            await self.end_devices()
+            self.assertEqual(self.d.policy.view(self.p), initial)
+
+    async def test_manual_workspace_survives_poll_but_not_revocation(self):
+        from test_jarvis70 import GOAL
+
+        world = self.d.world
+        world.enabled = True
+        for pin in (True, False):
+            await self.sign(pin)
+            draft = await self.request(action="world", verb="session", value=GOAL)
+            await self.request(action="confirm", token=draft["token"], code=self.code)
+            saved = world.active[self.p]
+            self.assertTrue(world.retained(self.p, saved))
+            self.assertIsNone(world.scene(self.p))
+            self.assertTrue((await self.request(action="world", verb="pulse"))["active"])
+            self.assertFalse((await self.request(action="world", verb="view", proof=""))["level"])
+            await self.end_devices()
+            self.assertFalse(world.retained(self.p, saved))
+            self.assertFalse(self.d.life.follow)
+
+    async def test_manual_site_refresh_stays_scoped_and_offline_until_requested(self):
+        service = self.d.locations
+        service.pull = AsyncMock(side_effect=location.Sites.responses)
+        # Drive the queue explicitly, so the first refresh is revoked before
+        # any provider starts, regardless of the scheduler's wake-up time.
+        with patch.object(service.wake, "set"), patch.object(self.front, "research_enabled", True):
+            for pin in (True, False):
+                await self.sign(pin)
+                slot = "home" if pin else "term/labor"
+                async def site(verb, **data):
+                    return await self.request(action="location", slot=slot, verb=verb, **data)
+                view = await site("read")
+                self.assertEqual(view["defaults"]["mode"], "local")
+                self.assertFalse(view["defaultPoint"])
+                await site("save", version="", code=self.code, config=dict(location.HOME, mode="manual", alerts=[]))
+                version, epoch, cfg = service.get(self.p, slot)
+                self.assertFalse(service.active(self.p, epoch, cfg))
+                await service.tick()
+                service.pull.assert_not_called()
+                await site("refresh", version=version)
+                self.assertIn((self.p, slot), service.requests)
+                await self.end_devices()
+                await service.tick()
+                service.pull.assert_not_called()
+                await self.sign(pin)
+                await site("refresh", version=version)
+                await service.tick()
+                service.pull.assert_awaited()
+                service.pull.reset_mock()
+                await service.tick()
+                service.pull.assert_not_called()
+                await self.end_devices()
+        self.assertFalse(self.up.requests)
+
+    async def test_confirmation_only_for_own_active_profile_and_regular_login_unchanged(self):
+        from app.speakers import profiles
+        other = self.h.vault.enroll(self.p, profiles.details(dict(voices.fields(), name="Probe B", rights=[])),
+                                    voices.references(1))
+        peer = next(v for v in self.h.vault.profiles(self.p) if v.ident == other)
+        alternate = "75948026"
+        self.assertEqual((await self.control("personalCode", id=other, pin=alternate, confirm=True,
+                          revision=self.h.codes.offer(self.p, peer)["revision"], devices=True)).status, 200)
+        await self.unlock()
+        state = self.d.policy.view(self.p)
+        until = self.s["deviceAdmin"].setup[2]
+        async def edit(code, proof=None):
+            return await self.api("speakers", action="update", proof=proof, id=other,
+                                  **dict(voices.fields("guest"), name="Probe B", rights=[]), code=code)
+        self.assertEqual((await edit(alternate)).status, 403)
+        self.assertEqual((await edit(self.pin, proof="")).status, 403)
+        self.assertEqual((await edit(self.pin[:4]+" "+self.pin[4:])).status, 200)
+        changed = next(v for v in self.h.vault.profiles(self.p) if v.ident == other)
+        self.assertEqual(changed.role, "guest")
+        self.assertEqual(self.s["deviceAdmin"].setup[2], until)
+        self.assertEqual(state, self.d.policy.view(self.p))
+        self.assertNotEqual((await self.post("login", code=self.pin)).status, 200)
+        await self.end_devices()
+        self.assertEqual((await edit(self.pin)).status, 403)
+
+    async def test_personal_confirmation_shares_attempt_limit_and_b1_still_works(self):
+        await self.unlock()
+        async def toggle(code):
+            st = await self.request(action="dialogLearning", verb="status")
+            return await self.api(action="dialogLearning", verb="systemStop" if st.get("system") else "systemStart",
+                                  code=code, revision=st["master"]["revision"], confirm=True)
+        started = await toggle(self.pin)
+        self.assertEqual(started.status, 200)
+        self.assertTrue((await started.json()).get("system"))
+        for _ in range(5):
+            self.assertEqual((await toggle("98324170")).status, 403)
+        with patch.object(self.h.codes, "derive", new_callable=AsyncMock) as derive:
+            self.assertEqual((await toggle(self.pin)).status, 403)
+            derive.assert_not_awaited()
+        self.assertEqual(len(self.h.codes.failures), 5)
+        stopped = await toggle(self.code)
+        self.assertEqual(stopped.status, 200)
+        self.assertFalse((await stopped.json()).get("system"))
+        self.assertEqual(self.d.policy.view(self.p)["level"], 0)
+
+    async def test_confirmation_expires_on_lock_during_derivation_and_cannot_be_reused(self):
+        from app import device_admin
+        await self.unlock()
+        with self.tab():
+            fields = dict(code=self.pin)
+            await device_admin.confirm_pin(self.d, self.p, self.s, fields)
+            with self.assertRaises(ValueError):
+                authority.credentials(self.front, str(fields["code"]))
+            authority.credentials(self.front, fields["code"])
+            with self.assertRaises(ValueError):
+                authority.credentials(self.front, fields["code"])
+        self.assertFalse(self.h.codes.failures)
+        proposal = await self.draft("P8")
+        derive = self.h.codes.derive
+
+        async def withdraw(*a):
+            outcome = await derive(*a)
+            device_admin.end(self.s)
+            return outcome
+
+        with patch.object(self.h.codes, "derive", side_effect=withdraw):
+            confirmation = await self.api(action="confirm", token=proposal["token"], code=self.pin)
+        self.assertEqual(confirmation.status, 403)
+        self.assertNotIn("deviceAdmin", self.s)
+        await self.unlock()
+        self.assertFalse((await self.request(action="inventory", verb="view"))["items"])
+
+    async def test_enrollment_requires_consent_and_same_operator_not_speech_permission(self):
+        await self.unlock()
+        def create(consent):
+            return self.api("speakers", action="begin", code=self.pin, consent=consent,
+                            **dict(voices.fields("guest"), name="Neues Profil", rights=[]))
+        self.assertEqual((await create(False)).status, 403)
+        reply = await create(True)
+        self.assertEqual(reply.status, 200)
+        token = (await reply.json())["token"]
+        self.assertTrue(self.h.current(self.sid, self.p, token))
+        with self.tab():
+            self.assertTrue(self.d.device_admin(self.p, self.s))
+        self.assertEqual(self.d.policy.limit(self.p, "speakers"), 0)
+        self.assertFalse(self.h.sources)
+        await self.end_devices()
+        with self.assertRaises(ValueError):
+            self.h.current(self.sid, self.p, token)
+        self.assertEqual((await self.api("speakers", action="save", code=self.pin, token=token)).status, 403)
+        self.assertEqual(len(list(self.h.vault.profiles(self.p))), 1)
+
+    async def test_manual_knowledge_preview_is_scoped_and_leaves_auto_learning_off(self):
+        for pin in (True, False):
+            await self.sign(pin)
+            async def edit(**data):
+                return await self.api("knowledge", **data)
+            draft = dict(action="add", kind="fact", body="Das Testregal ist blau.")
+            self.assertEqual((await edit(**draft, proof="")).status, 403)
+            stale = await (await edit(**draft)).json()
+            await self.end_devices()
+            await self.sign(pin)
+            self.assertEqual((await edit(action="confirm", token=stale["token"])).status, 409)
+            preview = await (await edit(**draft)).json()
+            self.assertEqual((await edit(action="confirm", token=preview["token"])).status, 200)
+            row, = self.d.db.execute("SELECT id FROM items WHERE project=? AND kind='fact'", (self.p,))
+            self.assertEqual(self.d.db.execute("SELECT can_learn(?)", (self.p,)).fetchone()[0], 0)
+            preview = await (await edit(action="forget", id=row[0])).json()
+            self.assertEqual((await edit(action="confirm", token=preview["token"])).status, 200)
+            self.assertFalse(self.d.db.execute("SELECT 1 FROM items WHERE id=?", (row[0],)).fetchone())
+            await self.end_devices()
+
+    def files(self):
+        from pathlib import Path
+        root = Path(self.temp.name) / "documents"
+        self.d.files.root = root
+        folder = root / self.p
+        folder.mkdir(parents=True)
+        return folder
+
+    async def test_manual_scan_is_not_background_permission_and_discards_late_results(self):
+        from app import shelf
+        folder = self.files()
+        self.d.shelf.enable(self.p)
+        parse = AsyncMock(return_value={"parts": [("Test", "Eigene Testnotiz")]})
+        with patch.object(shelf, "application", parse):
+            for pin in (True, False):
+                path = "A.txt" if pin else "B.txt"
+                (folder / path).write_text("Eigene Testnotiz")
+                self.assertEqual(await self.d.shelf.scan(self.p), [])
+                await self.sign(pin)
+                result = await self.request(action="scan")
+                self.assertEqual(result["changes"], [path])
+                self.assertEqual(self.d.db.execute("SELECT can_index(?)", (self.p,)).fetchone()[0], 0)
+                self.assertTrue(self.d.db.execute("SELECT 1 FROM docs WHERE project=? AND name=?",
+                                                  (self.p, path)).fetchone())
+                await self.end_devices()
+            self.assertEqual(parse.await_count, 2)
+        await self.unlock()
+        (folder / "C.txt").write_text("Test")
+        async def late(*args):
+            await self.end_devices()
+            return dict(parts=[("Test", "Späte Antwort")])
+        with patch.object(shelf, "application", late):
+            self.assertIn((await self.api(action="scan")).status, (403, 422))
+        self.assertFalse(self.d.db.execute("SELECT 1 FROM docs WHERE name='C.txt'").fetchone())
+
+    async def test_local_design_with_recheck_before_test_results_and_program_changes(self):
+        from app import programs
+        self.d.python = True
+        make = dict(action="design", name="Testfunktion", goal="Bitte Großschreibung verwenden")
+        design = AsyncMock(return_value=["upper"])
+        with patch.object(self.d.plan, "design", design), patch.object(programs, "run", side_effect=programs.reference):
+            for pin in (True, False):
+                await self.sign(pin)
+                await self.request(**make)
+                row, = self.d.db.execute("SELECT id FROM programs")
+                for action in ("activate", "pauseProgram", "deleteProgram"):
+                    preview = await self.request(action=action, id=row[0])
+                    await self.request(action="confirm", token=preview["token"], code=self.pin if pin else self.code)
+                self.assertFalse(self.d.db.execute("SELECT 1 FROM programs").fetchone())
+                await self.end_devices()
+            design.assert_not_awaited()
+        await self.unlock()
+
+        async def lock_while_testing(spec, sample):
+            from app import device_admin
+            device_admin.end(self.s)
+            return programs.reference(spec, sample)
+
+        with patch.object(programs, "run", side_effect=lock_while_testing):
+            self.assertIn((await self.api(**make)).status, (403, 422))
+        self.assertEqual(self.d.db.execute("SELECT tests FROM programs").fetchone()[0], 0)
+        self.cap(2)
+        await self.unlock()
+        with patch.object(self.d.plan, "design", design), patch.object(programs, "run", side_effect=programs.reference):
+            await self.request(**make)
+        design.assert_awaited_once()
+
+    async def test_local_planning_and_focus_release_without_model_or_other_auto_grants(self):
+        from app import personal as pe
+        from test_phase12 import t
+        self.files()
+
+        async def read(kind, **fields):
+            return await self.request(action="operate", kind=kind, **fields)
+
+        async def save(result):
+            await self.request(action="confirm", token=result["token"])
+
+        model = AsyncMock()
+        with patch.object(self.d.plan, "model", model), patch("time.time", return_value=t(23, 7, 30)):
+            for pin in (True, False):
+                await self.sign(pin)
+                result = await read("suggest", goal="Sortiere nach Monat", model=False)
+                self.assertEqual(result["steps"][0]["by"], "month")
+                for item in (dict(kind="suggest", goal="Sortiere nach Monat", model=True),
+                             dict(kind="dayPlan", ai=True)):
+                    self.assertIn((await self.api(action="operate", **item)).status, (403, 422))
+                await save(await read("card", item=dict(kind="task", title="Prototyp", minutes=60)))
+                task, = [r for r in pe.items(self.d.db, self.p) if r["kind"] == "task" and not r["done"]]
+                plan = await read("dayPlan", ai=False)
+                await save(await read("reserve", indices=[0], snapshot=plan["snapshot"]))
+                event, = [r for r in pe.items(self.d.db, self.p) if r["kind"] == "event" and not r["done"]]
+                preview = await read("card", id=task["id"], rev=task["rev"], item=dict(task, done=True),
+                                     releaseFocus=[dict(id=event["id"], rev=event["rev"])])
+                self.assertIn("Freigeben und abschließen", preview["preview"])
+                await save(preview)
+                self.assertTrue(all(c["done"] for c in pe.items(self.d.db, self.p)))
+                self.assertFalse(self.d.ops.morning_allowed(self.p, False))
+                await self.end_devices()
+        model.assert_not_awaited()
+
+    async def test_diagnose_runs_in_confirmed_request_and_temporary_terminal_requires_own_access(self):
+        import test_wled as light
+        world = self.d.world
+        world.enabled = world.displays.enabled = True
+        self.d.house.enabled = self.d.wled.enabled = True
+        sim = light.Controller()
+        self.d.wled.call = AsyncMock(side_effect=sim.call)
+        self.enterContext(patch.object(light.gateway, "exchange", sim.exchange))
+        await self.unlock()
+        with self.tab():
+            preview = await personal.DeviceAdmin.desk(self, "wled", "pair", **light.PAIR, cap=3, maximum=35)
+            await personal.DeviceAdmin.confirm(self, preview)
+        await self.end_devices()
+        inspect = AsyncMock(return_value=dict(busy=False))
+        with patch.object(self.d.wled, "inspect", inspect):
+            for pin in (True, False):
+                await self.sign(pin)
+                await self.request(action="house", verb="diagnose", value={})
+                self.assertTrue(self.d.house.checks)
+                self.assertFalse(self.d.house.auto(self.p))
+                temporary = dict(name="anzeige", room="Labor", minutes=10,
+                                 talk=False, camera=False, fixed=False)
+                rejected = await self.api(action="world", verb="pair", value=temporary)
+                self.assertIn(rejected.status, (403, 422))
+                self.assertFalse(world.displays.waiting)
+                await self.end_devices()
+        self.assertEqual(inspect.await_count, 2)
+
+    async def test_confirmation_must_still_be_current_when_new_pin_is_ready(self):
+        from app import device_admin
+        await self.unlock()
+        person, = self.h.vault.profiles(self.p)
+        revision = self.h.codes.offer(self.p, person)["revision"]
+        derive = self.h.codes.derive
+        count = 0
+
+        async def change_while_deriving(*args):
+            nonlocal count
+            outcome = await derive(*args)
+            count += 1
+            if count == 2:
+                device_admin.end(self.s)
+            return outcome
+
+        with patch.object(self.h.codes, "derive", side_effect=change_while_deriving):
+            response = await self.api("speakers", action="personalCode", code=self.pin, id=self.ident,
+                                      pin="75948026", confirm=True, revision=revision, devices=True)
+        self.assertEqual(count, 2)
+        self.assertEqual(response.status, 403)
+        self.assertEqual(self.h.codes.offer(self.p, person)["revision"], revision)
+        await self.unlock()
+
+    async def test_pin_must_still_be_current_when_voice_worker_is_ready(self):
+        from app import device_admin
+        from app.speakers import profiles
+        self.cap(4)
+        await self.unlock()
+
+        async def leave_before_activation(*args):
+            device_admin.end(self.s)
+            return {"model": profiles.MODEL}
+
+        with patch.object(self.h, "worker", side_effect=leave_before_activation) as worker:
+            response = await self.api("speakers", action="arm", code=self.pin, channels=["browser"])
+        worker.assert_awaited_once()
+        self.assertEqual(response.status, 403)
+        self.assertFalse(self.h.sources)
+
+    async def test_profile_enrollment_preserves_other_project_browser_choice(self):
+        from app.speakers import inputs, profiles
+        db = self.h.vault.db
+        with db:
+            inputs.save(db, "Andere", ["browser"])
+            db.execute("INSERT INTO voice_browser VALUES(1,?,?,?)", ("Andere", 18, profiles.MODEL))
+        await self.unlock()
+        response = await self.api("speakers", action="begin", code=self.pin, consent=True,
+                                  **dict(voices.fields("guest"), name="Probe B", rights=[]))
+        self.assertEqual(response.status, 200)
+        self.assertEqual(inputs.browser_choice(db, "Andere"), (18, profiles.MODEL, True))
+        self.assertFalse(self.h.sources)
+
+    async def test_confirmation_receipt_for_deliberate_self_reset(self):
+        self.d.partner.enabled = True
+        await self.unlock()
+        proposal = await self.request(action="partner", verb="remember", value=dict(
+            person="", kind="Präferenz", topic="Maße", value="Länge in cm",
+            reason="Werkbank", days=8, context=True,
+        ))
+        receipt = await self.request(action="confirm", token=proposal["token"], code=self.pin)
+        self.assertEqual(set(receipt), {"text"})
+        self.assertIn("Bestätigt", receipt["text"])
+        self.assertNotIn("deviceAdmin", self.s)
+        self.assertEqual(self.d.db.execute(
+            "SELECT count(*) FROM partner_notes WHERE project=?", (self.p,)).fetchone()[0], 1)
+        self.assertEqual(self.d.policy.view(self.p)["level"], 0)
+
+    async def test_stop_learning_at_zero_cannot_start_new_automatic_actions(self):
+        h = self.d.house
+        h.enabled = True
+        with h.db:
+            h.put(self.p, "config", "learn", True)
+        await self.unlock()
+        proposal = await self.request(action="house", verb="learning", value={"enabled": False})
+        await self.request(action="confirm", token=proposal["token"], code=self.pin)
+        self.assertIs(h.items(self.p, "config")["learn"], False)
+        response = await self.api(action="house", verb="learning", value={"enabled": True})
+        self.assertEqual(response.status, 422)
+        self.assertIs(h.items(self.p, "config")["learn"], False)

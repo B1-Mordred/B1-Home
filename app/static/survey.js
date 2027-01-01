@@ -70,7 +70,8 @@ window.surveyUI=({bind,options,val,sendAction,save,dev,empty})=>{
       !names.length?"Raumzuordnung fehlt":!valid?"Frische Karte erforderlich":"",
       !write?"Nur Vorschau ab Stufe 1":""
     ].filter(Boolean).join(" · ");
-    $("surveyStart").disabled=!write||!valid||s.tracking;
+    if(write&&!s.canTrack)$("surveyStatus").textContent+=" · Messreihe ab Projekt- und Werkzeugstufe 2";
+    $("surveyStart").disabled=!write||!s.canTrack||!valid||s.tracking;
     $("surveyPause").disabled=!write||!s.tracking;
     $("surveyCapture").disabled=!write||!valid||!s.canCapture;
     $("surveyClear").disabled=!write||!(s.count||s.tracking||!s.matching);

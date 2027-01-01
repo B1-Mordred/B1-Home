@@ -6,7 +6,7 @@ window.management=(()=>{
   // Group, scope, label, search text, destination (setting, workspace#anchor or local action).
   const choices=[
     [1,"Ganz B1 · Projekt","Lernmodus für Dialoge","Auf allen Projektstufen starten und beenden, lokale Gesprächsauswertung und persönliche Freigaben.","@learning"],
-    [2,"Systemadministrator · Persönliche Stufe 4","Geräte als Admin","Mit B1-Anmeldecode direkt bedienen oder persönlichen Code verwenden. Die KI-Rechte bleiben gleich.","nodes#deviceAdmin"],
+    [1,"Systemadministrator · Persönliche Stufe 4","Adminzugang","Geräte als Admin bedienen, Nutzerrechte und Lernmodus verwalten. Mit B1-Anmeldecode oder persönlicher PIN eines bestätigten Adminprofils.","nodes#deviceAdmin"],
     [2,"Gerät","Gerät einrichten","Zuordnung, Kopplung und Gerätegrenzen prüfen.", "nodes#deviceSetup"],
     [3,"Projekt","Inventar und Lagerorte","Nach Artikeln, Codes und Lagerorten suchen. Bestände und Buchungen.","inventory#invSearch"],
     [4,"Person","Profile und persönliche Rechte","Nutzerverwaltung, Zugriffsrechte, Stufe, Stimme und direkte Befehle.","@rights"],
@@ -91,7 +91,7 @@ window.management=(()=>{
     if(route==="@learning"&&!context.learning)return "Lernmodus in diesem Projekt nicht verfügbar";
     if(route==="nodes#deviceAdmin"&&!context.admin)return "Lokalen Zugang und Notstopp prüfen";
     if(route==="nodes#deviceSetup"&&context.level<4&&!context.admin?.configured&&!context.admin?.active)
-      return "Unter Geräte als Admin den B1-Anmeldecode eingeben oder den persönlichen Code einrichten";
+      return "Unter Adminzugang mit B1-Anmeldecode oder persönlicher Admin-PIN anmelden";
     const nav=document.querySelector('[data-panel="'+route.split("#")[0]+'"]');
     if($("desk").open&&nav?.hidden)return "Im Projekt nicht verfügbar · unter Autonomie prüfen";
     return "";
@@ -233,7 +233,7 @@ window.management=(()=>{
         route==="nodes#deviceSetup"&&context.admin?"nodes#deviceAdmin":"@autonomy";
       next.hidden=!!reason(dest)||route===dest;
       next.textContent=dest==="!library"?"Projekte und Datenschutz öffnen":
-        dest==="nodes#deviceAdmin"?"Geräte als Admin":"Autonomie prüfen";
+        dest==="nodes#deviceAdmin"?"Adminzugang":"Autonomie prüfen";
       next.onclick=()=>visit(dest,button);
       if(!next.hidden)next.focus();
       return;

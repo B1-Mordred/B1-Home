@@ -204,7 +204,7 @@ def get(db,p,ident):
     return row
 
 
-async def test(db,p,ident):
+async def test(db,p,ident,*,verify=None):
     row=get(db,p,ident)
     if row["status"] not in ("Entwurf","Pausiert","Geprüft"):
         raise ValueError()
@@ -241,6 +241,8 @@ async def test(db,p,ident):
         out=await run(spec,sample)
         if expected is not None and out!=expected:
             raise ValueError("Früheres Beispiel nicht mehr erfüllt")
+    if verify:
+        verify()
     with db:
         db.execute("INSERT OR REPLACE INTO trials VALUES(?,?,?,?,?)",
                    (ident,len(cases),int((time.monotonic()-then)*1000),previous,matched))

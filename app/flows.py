@@ -257,7 +257,7 @@ async def model_steps(desk,p,goal,path,name,cap):
     payload=dict(goal=goal,extension=ext)
     edit = source_sha = None
     if ext in (".scad",".fcstd",".json"):
-        desk.policy.require(p,"cad",1,cap)
+        desk.policy.manual_require(p,"cad",1,cap)
         raw = desk.files.read(p,path)
         source_sha = workspace.digest(raw)
         source = assembly.load(raw,ext)
@@ -265,7 +265,7 @@ async def model_steps(desk,p,goal,path,name,cap):
         if edit is None:
             payload["assembly"] = source
     elif ext in (".docx",".pptx",".xlsx"):
-        desk.policy.require(p,"office",1,cap)
+        desk.policy.manual_require(p,"office",1,cap)
     elif ext:
         raise ValueError()
     request=json.dumps(payload,ensure_ascii=False)
@@ -323,7 +323,7 @@ async def model_steps(desk,p,goal,path,name,cap):
         steps.append(step)
     # This function returns data only. It never schedules a task or uses model-provided rights.
     for role in requirements(steps,False)[0]:
-        desk.policy.require(p,role,1,cap)
+        desk.policy.manual_require(p,role,1,cap)
     await asyncio.to_thread(compile_plan,desk.files,p,steps)
     return steps
 

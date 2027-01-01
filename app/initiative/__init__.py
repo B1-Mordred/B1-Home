@@ -369,7 +369,7 @@ class Initiative(Engine):
                 raise ValueError()
             return (f"{person['name']} · Stufe 0\n" + cfg.prompt(style)
                     + "\nNur Stil speichern. Keine Aktivierung und keine Zusatzhinweise.")
-        self.d.policy.require(p, "initiative", 2)
+        self.d.policy.manual_require(p, "initiative", 2)
         q, active, _ = self.config(p)
         rules = self.rules(p)
         if op == "configure":

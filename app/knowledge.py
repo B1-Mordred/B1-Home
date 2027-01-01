@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 import re
 import secrets
-from . import device_admin, storage
+from . import device_admin, manual, storage
 import time
 
 import aiohttp
@@ -482,7 +482,24 @@ class Knowledge:
             return web.json_response(result, headers={"Cache-Control": "no-store"})
         if session["private"]:
             return fail(403,"Privates Gespräch.")
-        if self.store.policy.limit(scope,"memory")<2:
+        desk = getattr(self.front, "desk", None)
+        if desk and op in {"add", "forget", "wipe", "forgetSkill", "pause", "rollback", "resume", "confirm"}:
+            with device_admin.select(session, req.headers.get("X-B1-Devices", "")):
+                if op == "confirm":
+                    try:
+                        await device_admin.confirm_pin(desk, scope, session, data)
+                    except (ValueError, KeyError, TypeError, *storage.ERRORS):
+                        return fail(403, "Eigene Admin-PIN und Freigabe prüfen.")
+                    if session["busy"] or session["private"] or session["project"] != scope:
+                        return fail(409, "Gespräch geändert. Bitte erneut prüfen.")
+                with manual.controls(desk, scope, session) as grant:
+                    return self.edit(session, scope, op, data, grant)
+        return self.edit(session, scope, op, data, None)
+
+    def edit(self, session, scope, op, data, grant):
+        # Keep recording, embedding, feedback and model training on their own
+        # policies. This only handles a chosen, confirmed change in this tab.
+        if self.store.policy.limit(scope,"memory")<2 and not grant:
             return fail(403,"Projektgedächtnis ist schreibgeschützt.")
         if op=="feedback" and self.learn:
             self.learn.feedback(scope,data["job"],data["rating"],data.get("correction",""))
@@ -492,7 +509,7 @@ class Knowledge:
         if op=="confirm":
             pending=session.pop("rememberPending",None)
             if (not pending or pending["token"]!=data["token"] or pending["scope"]!=scope
-                    or pending["until"]<time.monotonic()):
+                    or pending["until"]<time.monotonic() or pending.get("operator") is not grant):
                 return fail(409,"Aktion ist abgelaufen.")
             op,ident,kind,body=pending["args"]
             affected=[s for s in self.front.sessions.values() if s["project"]==scope]
@@ -635,7 +652,7 @@ class Knowledge:
         token=secrets.token_hex(16)
         session["rememberPending"]={"token":token,"until":time.monotonic()+60,"scope":scope,
                                     "args":(op,ident,kind,body),"dialogScope":diagnostics,"overview":overview,
-                                    "wipeAccess":access,
+                                    "wipeAccess":access,"operator":grant,
                                     "inventory":[(r[0],r[1]) for r in inventory_rows]}
         sensitive=bool(inventory_rows or diagnostics or access and access[1])
         return web.json_response({"token":token,"label":scope+" · "+label,"sensitive":sensitive})

@@ -133,11 +133,15 @@ class Shelf:
             result.append(doc)
         return result
 
-    async def scan(self,p,limit=20):
+    async def scan(self,p,limit=20,*,operator=None):
         def allowed():
+            if operator is not None:
+                # The operator only authorizes this pass. Background and vector
+                # indexing continue to use the persistent SQL policy.
+                return operator()
             return bool(self.db.execute("SELECT can_index(?)",(p,)).fetchone()[0])
         epoch=self.epoch(p)
-        if not epoch:
+        if not epoch or not allowed():
             return []
         from .workspace import ARTIFACTS
         inventory={k:v for k,v in (await asyncio.to_thread(self.files.files,p)).items() if check(k) not in ARTIFACTS
@@ -159,6 +163,8 @@ class Shelf:
             sha=""
             try:
                 raw=await asyncio.to_thread(self.files.read,p,name)
+                if not allowed() or epoch!=self.epoch(p):
+                    break
                 sha=digest(raw)
                 ext=check(name)[1:]
                 op=ext if ext in ("docx","xlsx","pdf","html","htm") else "text"

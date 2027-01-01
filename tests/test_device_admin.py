@@ -156,14 +156,17 @@ class DeviceAdmin(voices.Rig, unittest.IsolatedAsyncioTestCase):
         target = dict(id="labor", type="samsung", name="Labor", room="Test", binding="b"*64,
                       actions=["mute", "pair", "probe"])
         seen = []
+        online = False
         async def gateway(a, op, **args):
             if op == "state":
                 return dict(targets=[target.copy()])
+            if op == "catalogEnable":
+                return {}
             self.assertEqual(op, "setup")
             action = args["action"]
             seen.append(action)
             if action == "overview":
-                return dict(online=False, entries=[dict(group="targets", **target), dict(group="sources",
+                return dict(online=online, entries=[dict(group="targets", **target), dict(group="sources",
                             id="box", type="plex", name="Test", catalogBinding="3"*64)])
             if action == "prepareTest":
                 return dict(ticket="t")
@@ -174,20 +177,30 @@ class DeviceAdmin(voices.Rig, unittest.IsolatedAsyncioTestCase):
             return await self.api("cinema", op="setup", action=action, **args)
         grant = (await (await setup("unlock", code=self.code)).json())["grant"]
         overview = await (await setup("overview", grant=grant)).json()
-        tv, = overview["entries"]
+        tv, source = overview["entries"]
         with self.subTest("test"):
             self.assertTrue(tv["canTest"])
         with self.subTest("catalog"):
-            self.assertTrue(overview["devicesOnly"])
+            self.assertFalse(overview.get("devicesOnly"))
+            self.assertFalse(source["catalog"]["enabled"])
+            self.assertTrue(source["catalog"]["paused"])
+            self.assertNotIn("catalogBinding", source)
             self.assertNotIn("catalog", tv)
             self.assertNotIn("catalogBinding", tv)
         self.assertEqual((await setup("test", grant=grant, args={"id": "labor"})).status, 200)
         self.assertEqual(seen[-2:], ["prepareTest", "test"])
-        self.assertEqual((await setup("catalog", grant=grant, args=dict(id="box", enabled=True, night=True))).status, 403)
+        self.assertEqual((await setup("catalog", grant=grant, args=dict(id="box", enabled=True, night=True))).status, 422)
         self.assertFalse(media.catalogs.settings(self.p))
+        online = True
+        await setup("overview", grant=grant)
+        configured = await setup("catalog", grant=grant, args=dict(id="box", enabled=True, night=True))
+        self.assertEqual(configured.status, 200)
+        self.assertTrue((await configured.json())["paused"])
+        self.assertTrue(media.catalogs.settings(self.p))
+        self.assertFalse(media.catalogs.allowed(self.p))
         self.unchanged()
 
-    async def test_device_setup_does_not_add_source_or_voice_management(self):
+    async def test_admin_manages_sources_but_cannot_grant_voice_by_unlisted_identity(self):
         media = self.d.cinema
         media.enabled = True
         target = dict(id="labor", type="samsung", name="Labor", room="Test", binding="b"*64,
@@ -207,12 +220,11 @@ class DeviceAdmin(voices.Rig, unittest.IsolatedAsyncioTestCase):
             return dict(text="Test")
 
         self.enterContext(patch.object(media, "_rpc", route))
-        self.enterContext(patch("app.cinema.onboarding.profiles",
-            side_effect=lambda d, p: [dict(id="synthetic", name="Test")] if d.policy.limit(p, "speakers") >= 3 else []))
-        for level, allowed in ((0, False), (3, False), (3, True), (4, True)):
+        self.enterContext(patch("app.cinema.onboarding.profiles", return_value=[dict(id="synthetic", name="Test")]))
+        for level, ordinary in ((0, False), (3, False), (3, True), (4, True)):
             tools = dict.fromkeys(self.policy["tools"], 0)
             tools["speakers"] = 3
-            if level == 3 and allowed:
+            if level == 3 and ordinary:
                 tools.update(home=3, cinema=3)
             self.d.set_policy(self.p, level, tools)
             self.policy = self.d.policy.view(self.p)
@@ -223,15 +235,15 @@ class DeviceAdmin(voices.Rig, unittest.IsolatedAsyncioTestCase):
                 return await self.api("cinema", op="setup", action=action, grant=grant, args=args)
 
             view = await (await submit("overview")).json()
-            with self.subTest("assistant", level=level, allowed=allowed):
+            with self.subTest("assistant", level=level, ordinary=ordinary):
                 status = (await (await self.api("status")).json())["cinema"]
-                self.assertEqual(bool(status.get("devicesOnly")), not allowed)
+                self.assertFalse(status.get("devicesOnly") or view.get("devicesOnly"))
                 self.assertNotIn("setupBlock", status)
-                self.assertEqual(bool(view.get("devicesOnly")), not allowed)
-                self.assertEqual(bool(view["profiles"]), allowed)
-                self.assertEqual(len(view["entries"]), 2 if allowed else 1)
-                self.assertEqual(bool(view["folders"]), allowed)
-                self.assertEqual(view["plexLogin"], allowed)
+                self.assertTrue(view["profiles"] and view["folders"] and view["plexLogin"])
+                self.assertEqual(len(view["entries"]), 2)
+                self.assertEqual((await submit("rights", group="targets", id="labor", voices=["hidden"])).status, 403)
+                other = await self.api("cinema", proof="", op="setup", action="overview", grant=grant)
+                self.assertEqual(other.status, 422 if ordinary else 403)
             for op, args in (
                 ("plexLogin", {}), ("plexServers", {}),
                 ("register", dict(group="sources", type="nas", folder="test")),
@@ -241,20 +253,20 @@ class DeviceAdmin(voices.Rig, unittest.IsolatedAsyncioTestCase):
                 ("rights", dict(group="targets", id="labor", clearVoices=True)),
                 ("register", dict(group="targets", voices=["synthetic"])),
             ):
-                with self.subTest(op=op, level=level, allowed=allowed):
+                with self.subTest(op=op, level=level, ordinary=ordinary):
                     before = len(calls)
                     result = await submit(op, **args)
-                    self.assertEqual(result.status, 200 if allowed else 403)
-                    self.assertEqual(len(calls), before + int(allowed))
+                    self.assertEqual(result.status, 200)
+                    self.assertEqual(len(calls), before + 1)
             self.assertEqual((await submit("rights", group="targets", id="labor", name="Test", voices=[])).status, 200)
-            with self.subTest("preserve", level=level, allowed=allowed):
-                self.assertEqual(calls[-1][1]["visibleVoices"], ["synthetic"] if allowed else [])
+            with self.subTest("preserve", level=level, ordinary=ordinary):
+                self.assertEqual(calls[-1][1]["visibleVoices"], ["synthetic"])
             self.assertFalse(calls[-1][1].get("clearVoices"))
             self.assertEqual((await submit("register", group="targets", name="Test")).status, 200)
             await self.end_devices()
             self.unchanged()
 
-    async def test_device_admin_cannot_delegate_to_other_inputs_or_automation_at_zero(self):
+    async def test_admin_must_confirm_a_new_browser_grant_and_cannot_enable_automation_at_zero(self):
         await self.unlock()
         sim = light.Controller()
         self.d.wled.enabled = True
@@ -266,13 +278,21 @@ class DeviceAdmin(voices.Rig, unittest.IsolatedAsyncioTestCase):
             key = self.d.rights.binding(self.p, "wled", r)
             actor = self.d.rights.key("browser", self.s["deviceBrowser"])
             for permanent in (False, True):
+                async def grant(who, code):
+                    return await self.d.dispatch(self.p, self.s, dict(action="deviceRights", verb="grant",
+                            actor=who, device=key, permanent=permanent, code=code))
                 with self.assertRaises(ValueError):
-                    await self.d.dispatch(self.p, self.s, dict(action="deviceRights", verb="grant", actor=actor,
-                                                               device=key, permanent=permanent, code=self.code))
+                    await grant(actor, "wrong")
+                for channel in ("auto", "adapt"):
+                    with self.assertRaises(ValueError):
+                        await grant(self.d.rights.key(channel, self.p), self.code)
+                await grant(actor, self.code)
+                ident, = self.d.rights.db.execute("SELECT id FROM device_permissions").fetchone()
+                await self.d.dispatch(self.p, self.s, dict(action="deviceRights", verb="revoke", id=ident))
             self.assertTrue(self.d.rights.allowed(self.p, self.s, "wled", r))
         self.unchanged()
 
-    async def test_level_four_pin_is_not_the_confirmation_for_other_device_users(self):
+    async def test_confirmed_level_four_pin_in_its_tab_can_manage_other_device_users(self):
         self.cap(4)
         self.policy = self.d.policy.view(self.p)
         directory = self.d.rights
@@ -291,7 +311,11 @@ class DeviceAdmin(voices.Rig, unittest.IsolatedAsyncioTestCase):
                 inventory.reset_mock()
                 with self.tab():
                     self.assertTrue(self.d.device_setup(self.p, self.s))
-                    self.assertTrue(self.d.device_admin(self.p, self.s))
+                    self.assertGreater(self.d.device_setup_status(self.p, self.s)["rightsSeconds"], 0)
+                    self.assertEqual([g["id"] for g in (await change("list"))["grants"]], [ident])
+                inventory.reset_mock()
+                with device_admin.select(self.s, ""):
+                    self.assertFalse(self.d.device_admin(self.p, self.s))
                     self.assertEqual(self.d.device_setup_status(self.p, self.s)["rightsSeconds"], 0)
                     with self.assertRaises(ValueError):
                         await change("list")
@@ -674,7 +698,8 @@ class DeviceAdmin(voices.Rig, unittest.IsolatedAsyncioTestCase):
             self.assertTrue(state["control"])
             self.assertEqual(state["level"], 4)
             self.assertFalse(state["canArm"] or state["audio"]["canSchedule"] or state["audio"]["canConfigure"])
-            self.assertTrue({"survey", "volumeBasis", "volumeChanges", "seq", "connection"}.isdisjoint(state))
+            self.assertFalse(state["survey"]["canTrack"])
+            self.assertTrue({"volumeBasis", "volumeChanges", "seq", "connection"}.isdisjoint(state))
             with self.assertRaises(ValueError):
                 await self.desk("vacuum", "quiet", device=dev, enabled=True, start=1320, end=420)
             with self.assertRaises(ValueError):
@@ -901,7 +926,7 @@ class DeviceAdmin(voices.Rig, unittest.IsolatedAsyncioTestCase):
             await self.end_devices()
             self.unchanged()
 
-    async def test_survey_uses_ordinary_limits_even_when_manual_controls_are_open(self):
+    async def test_survey_manual_controls_available_without_starting_recurring_measurement(self):
         sim = robot.Sim()
         v = self.d.vacuum
         v.enabled = True
@@ -915,10 +940,12 @@ class DeviceAdmin(voices.Rig, unittest.IsolatedAsyncioTestCase):
                     await self.confirm(await self.desk("vacuum", "pair", device=robot.DEV, cap=3))
                 data = await v.request(self.p, self.s, dict(verb="view", device=robot.DEV))
                 self.assertEqual(data["level"], 3)
-                if level:
-                    self.assertEqual(data["survey"]["level"], level)
-                else:
-                    self.assertNotIn("survey", data)
+                self.assertEqual(data["survey"]["level"], 3)
+                self.assertEqual(data["survey"]["canTrack"], level >= 2)
+                if level < 2:
+                    with self.assertRaises(ValueError):
+                        v.survey.check(self.p, self.s, v.get(self.p, robot.DEV), 2, "start")
+                    self.assertFalse(v.survey.active)
                 self.assertFalse(sim.sent)
             self.unchanged()
 
@@ -956,8 +983,15 @@ class DeviceAdmin(voices.Rig, unittest.IsolatedAsyncioTestCase):
             await self.desk("nodes", "simulate", device=esp.DEV, rule=esp.RULE)
             with self.assertRaises(ValueError):
                 await self.desk("nodes", "rule", device=esp.DEV, rule=esp.RULE)
-            with self.assertRaises(ValueError):
-                await self.desk("nodes", "build", device=esp.DEV)
+            self.assertFalse(row["canRecover"])
+            firmware = await self.desk("nodes", "build", device=esp.DEV)
+            self.assertTrue(firmware["sensitive"])
+            self.assertNotIn("build", [op for op, _ in fixture.calls])
+            fixture.version = "b" * 32
+            await self.confirm(firmware)
+            await fixture.drain()
+            self.assertIn(fixture.version, [m["version"] for m in h.releases(fixture.device())])
+            self.assertNotIn("flash", [op for op, _ in fixture.calls])
             preview = await self.desk("nodes", "set", **esp.TARGET)
             self.assertTrue(preview["sensitive"])
             self.assertNotIn("set", [op for op, _ in fixture.calls])

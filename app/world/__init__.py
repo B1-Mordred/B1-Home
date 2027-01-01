@@ -6,7 +6,7 @@ import os
 import secrets
 import time
 
-from .. import authority, shelf, worldlab
+from .. import authority, shelf, worldlab, manual, storage
 from ..delegation import spec
 from ..nodes import catalog as c
 from ..nodes.home import manifest
@@ -57,7 +57,14 @@ class World:
             or self.d.initiative.private(p)
         ):
             return 0
-        return min(self.d.policy.limit(p, t) for t in ("world", "memory", *tools))
+        # Passive views must not advertise speaker, room sharing or automatic
+        # operation rights on the basis of an interactive login.
+        automated = {"rules", "initiative", "speakers", "roomnet", "regulation"}
+        # A temporary terminal is itself a separate user of the project.
+        # Fixed registration and a manual USB export have their own checks.
+        delegated = tools == ("terminals",) or automated.intersection(tools)
+        limit = self.d.policy.limit if delegated else self.d.policy.manual_limit
+        return min(limit(p, t) for t in ("world", "memory", *tools))
 
     def valid(self, p, s):
         return bool(
@@ -119,10 +126,24 @@ class World:
             )
         ]
 
+    def retained(self, p, row):
+        """Check the lifetime of a tab's workspace without giving the loop access."""
+        admin = row.get("operator")
+        if not admin:
+            return bool(self.scene(p))
+        if row["end"] <= time.monotonic() or row["epoch"] != self.epoch(p):
+            return False
+        try:
+            admin.verify(self.d, p, row["session"])
+        except (ValueError, KeyError, TypeError, *storage.ERRORS):
+            return False
+        return True
+
     def scene(self, p, g=None, *, preview=False):
         r = self.active.get(p)
         if (
             not r
+            or (r.get("operator") and self.d.device_admin(p, r["session"]) is not r["operator"])
             or not self.valid(p, r["session"])
             or r["end"] <= time.monotonic()
             or r["epoch"] != self.epoch(p)
@@ -190,6 +211,8 @@ class World:
             enabled=True,
             level=level,
             terminalSetup=setup,
+            manual=manual.active(self.d.policy, p),
+            regulationLevel=self.level(p, "regulation"),
             graph=g,
             labels=worldlab.CARDS,
             modes={k: v[0] for k, v in model.MODES.items()},
@@ -653,12 +676,15 @@ class World:
                 self.active[p] = dict(
                     id=secrets.token_hex(16),
                     session=s,
+                    operator=self.d.device_admin(p, s) if any(
+                        self.d.policy.limit(p, t) < 2 for t in ("world", "memory", "plan")) else None,
                     args=dict(a, mode=result["plan"]["context"]["mode"]),
                     plan=result["plan"],
                     epoch=self.epoch(p),
                     end=time.monotonic() + result["plan"]["minutes"] * 60,
                 )
-                self.d.life.capture(p, s, op, result["plan"])
+                with manual.controls(self.d, p, s, direct=False):
+                    self.d.life.capture(p, s, op, result["plan"])
                 s.pop("worldDraft", None)
             elif op in ("remember", "finish", "correct"):
                 if op == "correct":
@@ -683,7 +709,8 @@ class World:
                 )
                 s.pop("worldScan", None)
                 if op == "finish":
-                    self.d.life.capture(p, s, op, self.active.get(p, {}).get("plan"), r)
+                    with manual.controls(self.d, p, s, direct=False):
+                        self.d.life.capture(p, s, op, self.active.get(p, {}).get("plan"), r)
                     self.stop(p, "Fortschritt gesichert", preserve_rooms=True)
             elif op == "forget":
                 self.db.execute("DELETE FROM world_items WHERE project=? AND id=?", (p, a["id"]))
@@ -769,7 +796,7 @@ class World:
             self.displays.prune()
             with self.db:
                 for p in list(self.active):
-                    if not self.scene(p):
+                    if not self.retained(p, self.active[p]):
                         self.active.pop(p, None)
                         self.displays.focus.pop(p, None)
                 for p, r in list(self.control.runs.items()):

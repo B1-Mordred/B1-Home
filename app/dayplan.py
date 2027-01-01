@@ -530,7 +530,10 @@ async def packet(desk,p,item,term="",ai=False,*,occurrence=None,check):
     q=pe.clean(term or item["title"],240)
     summary=pe.summary(desk.db,p,mode="vorbereiten",ident=item["id"],occurrence=occurrence)
     vector=None
-    if hasattr(desk.front.mind,"vector") and not shelf.SENSITIVE.search(q):
+    # Do not add a vector request to a purely manual, rules-only packet.
+    from . import companion
+    if (hasattr(desk.front.mind,"vector") and not shelf.SENSITIVE.search(q)
+            and all(desk.policy.limit(p, tool) >= 1 for tool in companion.TOOLS["meeting"])):
         vector=await desk.front.mind.vector(q)
     check()
     sources=[]

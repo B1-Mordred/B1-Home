@@ -4,7 +4,7 @@
 
 ## Einrichtung mit niedrigen Werkzeuggrenzen
 
-Über **[Geräte als Admin](VERWALTUNG.md#geräte-als-admin)** kannst du die Leuchten direkt einrichten und bedienen. Unter **Projekte → Geräte → Lokale Geräteeinrichtung · Stufe 4** kannst du für fünf Minuten die Zuordnung freigeben. Die Vorschau der Kopplung prüft die Verbindung zum ausgewählten Controller. Name, Raum, Helligkeitsgrenze und Gerätestufe einzeln prüfen und die Zuordnung mit dem lokalen Anmeldecode bestätigen. Eine Umbenennung kann die bisherige Gerätegrenze beibehalten, auch wenn WLED inzwischen niedriger eingestellt ist. Der [Überblick zu den Werkzeugstufen](WERKZEUGSTUFEN.md) erläutert, wie sich das auf die Bedienung auswirkt.
+Über **[Adminzugang](VERWALTUNG.md#adminzugang)** kannst du die Leuchten direkt einrichten und bedienen. Unter **Projekte → Geräte → Lokale Geräteeinrichtung · Stufe 4** kannst du für fünf Minuten die Zuordnung freigeben. Die Vorschau der Kopplung prüft die Verbindung zum ausgewählten Controller. Name, Raum, Helligkeitsgrenze und Gerätestufe einzeln prüfen und die Zuordnung mit dem lokalen Anmeldecode bestätigen. Eine Umbenennung kann die bisherige Gerätegrenze beibehalten, auch wenn WLED inzwischen niedriger eingestellt ist. Der [Überblick zu den Werkzeugstufen](WERKZEUGSTUFEN.md) erläutert, wie sich das auf die Bedienung auswirkt.
 
 ## Nach dem Update
 

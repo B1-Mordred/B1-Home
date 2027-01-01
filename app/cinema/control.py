@@ -997,7 +997,11 @@ class Cinema:
                 return fail(503, "Mediendienst deaktiviert. Einrichtung mit ./b1 cinema-install.")
             try:
                 if req.method == "POST":
-                    result = await self.request(s, await req.json())
+                    data = await req.json()
+                    if (isinstance(data, dict) and data.get("op") == "setup" and data.get("action") == "unlock"
+                            and data.get("project") == s["project"]):
+                        await device_admin.confirm_pin(self.d, s["project"], s, data)
+                    result = await self.request(s, data)
                     return web.json_response(result, headers={"Cache-Control": "no-store"})
                 if "source" in req.match_info:
                     a = self.access(s)

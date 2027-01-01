@@ -6,7 +6,7 @@ import re
 import secrets
 import time
 
-from .. import authority, device_admin
+from .. import authority, device_admin, manual
 from . import feeds, geo, queries, outlook
 from .update import Updater
 
@@ -59,21 +59,35 @@ class Locations(Updater):
                     "SELECT kind,at,due,failures,error,value FROM location_cache WHERE project=? AND slot=?",
                     (p,slot))}
 
-    def allowed(self,p,cfg):
+    def allowed(self,p,cfg,*,operator=None):
         automatic=cfg["mode"]=="auto"
         # A one-off lookup at a public town center uses the normal research ceiling.
         # Precision and autonomous jobs retain their existing higher limits.
         level=4 if automatic else 3 if cfg.get("precise") else 2
-        if self.d.front.remote or self.d.policy.limit(p,"location")<level:
+        limit = self.d.policy.limit if automatic else self.d.policy.manual_limit
+        if operator:
+            # One queued manual query, never a recurring job. Revalidate the
+            # original browser on each provider and again before committing.
+            grant, session = operator
+            if cfg["mode"] != "manual":
+                raise Problem("Manueller Abruf nicht verfügbar.")
+            try:
+                grant.verify(self.d, p, session)
+            except (ValueError, KeyError, TypeError) as exc:
+                raise Problem("Adminzugang beendet.") from exc
+        if self.d.front.remote or (not operator and limit(p,"location")<level):
             raise Problem(f"Standort und Projekt benötigen mindestens Stufe {level}.")
         if automatic and (not self.d.automation or self.d.policy.limit(p,"rules")<4):
             raise Problem("Automatik benötigt aktivierte Automatisierung und Regeln auf Stufe 4.")
         if cfg["mode"]!="local" and cfg["feeds"]:
-            if not self.d.front.research_enabled or self.d.policy.limit(p,"research")<level:
+            if not self.d.front.research_enabled or (not operator and limit(p,"research")<level):
                 raise Problem(f"Webzugriff und Recherche auf Stufe {level} erforderlich.")
 
     def defaults(self,p):
         """Use only the capabilities already enabled for this project."""
+        if manual.active(self.d.policy, p) and min(
+                self.d.policy.limit(p, tool) for tool in ("location", "research")) < 2:
+            return dict(mode="local", feeds=[], notice="Nur lokal voreingestellt. Onlineabruf bewusst auswählen.")
         defaults=dict(feeds=["weather","air","news"])
         reasons=[]
         for mode in ("auto","manual","local"):
@@ -106,9 +120,9 @@ class Locations(Updater):
         cfg.setdefault("autoRoute",cfg["mode"]=="auto" and "route" in cfg["feeds"])
         return geo.profile(cfg)
 
-    def active(self,p,epoch,cfg):
+    def active(self,p,epoch,cfg,*,operator=None):
         try:
-            self.allowed(p,cfg)
+            self.allowed(p,cfg,operator=operator)
             return self.d.policy.view(p)["epoch"]==epoch
         except Problem:
             return False
@@ -161,9 +175,11 @@ class Locations(Updater):
         return min(self.d.policy.limit(p,"research"),self.d.policy.limit(p,"location"))>=3
 
     def read(self,p,slot):
-        self.d.policy.require(p,"location",2)
+        self.d.policy.manual_require(p,"location",2)
         ver,epoch,cfg=self.get(p,slot)
-        response=dict(slot=slot,version=ver,canUsePoint=self.can_use_point(p),slots=[x[0] for x in self.db.execute(
+        precise = self.can_use_point(p)
+        response=dict(slot=slot,version=ver,canUsePoint=precise or manual.active(self.d.policy,p),
+                      defaultPoint=precise,slots=[x[0] for x in self.db.execute(
                       "SELECT slot FROM locations WHERE project=? ORDER BY slot",(p,))],rows=[])
         if not cfg:
             response["defaults"]=self.defaults(p)
@@ -267,11 +283,11 @@ class Locations(Updater):
         return cfg["city"]+" · "+body
 
     def local_editor(self,p,s):
-        return self.d.policy.limit(p,"location")<2 and self.d.manual_setup_eligible(p,s)
+        return self.d.policy.manual_limit(p,"location")<2 and self.d.manual_setup_eligible(p,s)
 
     def require_delete(self,p,s,profile):
         if not (profile and profile["mode"]=="local" and device_admin.system(self.d,p,s)):
-            self.d.policy.require(p,"location",2)
+            self.d.policy.manual_require(p,"location",2)
 
     async def request(self,p,s,a):
         slot=slot_name(a["slot"])
@@ -295,7 +311,7 @@ class Locations(Updater):
                 self.pause(p,slot,cfg)
             return {"text":"Abrufe gestoppt. Ortsdaten der Anbieter wurden gelöscht."}
         if verb=="edit" and cfg:
-            self.d.policy.require(p,"location",2)
+            self.d.policy.manual_require(p,"location",2)
             guard(self.d.front,a.get("code",""))
             return dict(config=cfg)
         if verb in ("refresh","route") and cfg:
@@ -307,7 +323,10 @@ class Locations(Updater):
             if self.running==(p,slot,ver) or (p,slot) in self.requests:
                 raise Problem("Dieser Standort wird bereits aktualisiert.")
             # Queue only the confirmed version. Recheck permissions before each request.
-            self.requests[p,slot]=(ver,verb=="route",time.monotonic()+120)
+            operator = None
+            if cfg["mode"]=="manual" and manual.session(self.d,p) is s:
+                operator = (self.d.device_admin(p,s), s)
+            self.requests[p,slot]=(ver,verb=="route",time.monotonic()+120,operator)
             self.wake.set()
             return self.read(p,slot)
         if verb=="save" and "code" in a and self.local_editor(p,s):

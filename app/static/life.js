@@ -55,7 +55,7 @@ window.lifeUI=({panel,sendAction,confirmAction,action,bind,options,block,val,sho
       el("Learn").checked=data.profile.learn;
     }
     options("lifeVoice",[["","Nur im Textchat"],...data.voices.map(r=>[r.person,r.name+" · Stufe "+r.level])]);
-    el("Follow").disabled=!!data.following||!data.preference||data.level<3;
+    el("Follow").disabled=!!data.following||!data.preference||data.followLevel<3;
     goals();episodes();profile();clients();house();
     set("Events",data.events.length?"":"Noch keine Entscheidungen.");
     for(const e of data.events)block(el("Events"),e.code,time(e.stamp)+" · "+e.detail);
@@ -161,7 +161,7 @@ window.lifeUI=({panel,sendAction,confirmAction,action,bind,options,block,val,sho
       if(watch){
         g.append(element("p","Tägliche Prüfung · "+watch.status+(watch.last?" · "+time(watch.last):"")+" · bis "+time(watch.end)));
         g.append(actionButton("Tägliche Prüfung beenden",()=>stop("",r.ref)));
-      }else if(r.next&&data.preference&&data.level>=3){
+      }else if(r.next&&data.preference&&data.followLevel>=3){
         g.append(action("Täglich prüfen",()=>save("watch",{ref:r.ref,rev:r.rev})));
       }
       const history=element("details");history.append(element("summary","Verlauf und Meilensteine"));

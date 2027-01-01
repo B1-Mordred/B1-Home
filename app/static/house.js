@@ -220,7 +220,7 @@ window.houseUI=({panel,sendAction,confirmAction,bind,action,reload,val,options,g
     for(const r of model.rules){
       const row=item("haRules",r.summary,"Stufe "+r.need+" · "+r.status,r.enabled?"haOk":"");
       if(r.enabled)row.append(action("Pausieren",()=>send("pause",{id:r.id}),true));
-      else if(edit)row.append(action("Fortsetzen",()=>send("resume",{id:r.id})));
+      else if(edit&&model.auto>=r.need)row.append(action("Fortsetzen",()=>send("resume",{id:r.id})));
       if(edit)row.append(action("Entfernen",()=>send("deleteRule",{id:r.id})));
     }
     if(!model.rules.length)$("haRules").textContent="Wähle eine Szene, um eine Regel zu simulieren.";

@@ -59,7 +59,7 @@ window.mediaSetup=(()=>{
       option("Plex-Bibliothek","Eigenen oder geteilten Server verbinden",plex,"plex"));
     body.append(node("p",deviceAccess.active()?
       "Adminzugang aktiv. Gekoppelte Mediengeräte kannst du direkt bedienen und testen.":
-      "Für Fernbedienung und Testmedien „Geräte als Admin“ öffnen oder diesen Browser unter Verwaltung → Nutzer und Rechte → Gerät bedienen freigeben."));
+      "Für Fernbedienung und Testmedien „Adminzugang“ öffnen oder diesen Browser unter Verwaltung → Nutzer und Rechte → Gerät bedienen freigeben."));
     body.append(list);
     if(model.entries.length)body.append(node("h3","Meine Verbindungen"));
     for(const entry of model.entries){
@@ -271,9 +271,9 @@ window.mediaSetup=(()=>{
       show("Einrichtung gesperrt","Werkzeuggrenzen");say(blocked);dialog.showModal();return;
     }
     show("Einrichtung freigeben","Lokale Bestätigung");
-    const form=node("form"),code=input("mwCode");code.type="password";code.required=true;code.autocomplete="current-password";
+    const form=node("form"),code=input("mwCode");code.type="password";code.required=true;code.autocomplete="off";
     const submit=node("button","Weiter","mwPrimary");submit.type="submit";
-    form.append(node("p","Für die Einrichtung den lokalen B1-Anmeldecode eingeben. Die Freigabe gilt fünf Minuten für dieses Projekt."),field("Anmeldecode",code),line(submit));
+    form.append(node("p","Bestätige die Einrichtung für fünf Minuten in diesem Projekt."),field(deviceAccess.credential(),code),line(submit));
     form.onsubmit=run(async()=>{
       const value=code.value;code.value="";
       grant=(await send("setup",{action:"unlock",code:value})).grant;

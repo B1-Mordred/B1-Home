@@ -48,7 +48,7 @@ window.companionUI=({ask,apply,bind,options,action,block,empty,val,time,fieldTim
   const hourNames={start:"Beginn",stop:"Ende",buffer:"Puffer",weekend:"Wochenende",warn:"Fristwarnung",refresh:"KI-Plan"};
   const conflicts=element("div");
   conflicts.setAttribute("role","status");
-  const setupHours=element("small","Arbeitszeiten mit lokalem Anmeldecode einrichten. Die Rechte für Kalender und Aufgaben bleiben unverändert. Fristwarnung und KI-Plan müssen ausgeschaltet sein.");
+  const setupHours=element("small","Arbeitszeiten mit Bestätigungscode einrichten. Die Rechte für Kalender und Aufgaben bleiben unverändert. Fristwarnung und KI-Plan müssen ausgeschaltet sein.");
   setupHours.hidden=true;
   $("saveHours").parentElement.after(setupHours,conflicts);
   let hours=null,hoursRev=null;

@@ -92,7 +92,7 @@ class Lab:
         ):
             raise ValueError()
         for k in ("partner", "memory"):
-            d.policy.require(p, k, n)
+            d.policy.manual_require(p, k, n)
 
     def guard(self, p, n, s=None):
         self.ensure(p, n, s)
@@ -154,7 +154,7 @@ class Lab:
         if not self.enabled:
             return empty
         if min(
-            self.d.policy.limit(p, k) for k in ("partner", "memory")
+            self.d.policy.manual_limit(p, k) for k in ("partner", "memory")
         ) < 1 or self.d.initiative.private(p):
             empty["health"] = coach.health(self.d, p, public=True)
             return empty
@@ -162,7 +162,7 @@ class Lab:
         rev, rows = twin.read(self.db, p)
         people = self.people(p)
         skills = []
-        if self.d.policy.limit(p, "practice") >= 1:
+        if self.d.policy.manual_limit(p, "practice") >= 1:
             for v in self.db.execute(
                 "SELECT * FROM partner_skills WHERE project=? ORDER BY id DESC", (p,)
             ):
@@ -265,7 +265,7 @@ class Lab:
                 "Modelle, Erinnerungen, Verknüpfungen, Fähigkeiten und Messwerte entfernen. Bestehende Ausgaben bleiben erhalten.",
             )
         if op == "summary":
-            d.policy.require(p, "delegation", 1)
+            d.policy.manual_require(p, "delegation", 1)
             text = twin.snapshot(d, p, twin.read(self.db, p)[1])
             return text, text
         if op == "remember":
@@ -370,7 +370,7 @@ class Lab:
                     raise ValueError()
             return spec, e["preview"]
         if op in ("activate", "retire", "retest"):
-            d.policy.require(p, "practice", 2)
+            d.policy.manual_require(p, "practice", 2)
             v = practice.version(self.db, p, i, op == "retest")
             if op == "activate":
                 spec = v["spec"]
@@ -416,7 +416,7 @@ class Lab:
         check = self.guard(p, 1, s)
         d = self.d
         if op == "analyze":
-            d.policy.require(p, "plan", 1)
+            d.policy.manual_require(p, "plan", 1)
             return await self.tracked(p, "Problemlösung", coach.solve(d, p, a, check))
         if op == "simulation":
             self.ensure(p, 2, s)
@@ -435,10 +435,10 @@ class Lab:
             from ..operations import diagnostics
 
             for k in ("desktop", "docker"):
-                d.policy.require(p, k, 1)
+                d.policy.manual_require(p, k, 1)
             return diagnostics(d.files.root)
         if op == "discover":
-            d.policy.require(p, "practice", 1)
+            d.policy.manual_require(p, "practice", 1)
             return dict(options=practice.samples(a["steps"]))
         if op == "inspect":
             rev, rows = twin.read(self.db, p)
@@ -457,7 +457,7 @@ class Lab:
             rev, rows = twin.read(self.db, p, pe.integer(a["id"], 1))
             return dict(text="\n".join(twin.delta(rows, twin.read(self.db, p)[1])) or "Aktueller Stand.")
         if op == "details":
-            d.policy.require(p, "practice", 1)
+            d.policy.manual_require(p, "practice", 1)
             return dict(text=dump(practice.version(self.db, p, a["id"])["spec"]))
         if op not in NAMES:
             raise ValueError()

@@ -377,8 +377,8 @@ class Rights:
             raise ValueError()
         scope = self.scope(p)
         grant = s.get("deviceGrant")
-        # A personal PIN alone cannot delegate. A B1 login may manage individual
-        # manual grants. The automation channels retain their project ceiling.
+        # Both administrators may manage individual manual grants.
+        # The automation channels retain their project ceiling.
         if not self.d.device_rights_setup(p, s):
             if verb not in ("withdraw", "revoke") or not self.can_withdraw(p, s):
                 raise authority.Denied("Einrichtung zuerst für dieses Projekt freigeben.")

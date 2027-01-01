@@ -143,7 +143,7 @@ class Assistance:
         return ""
 
     def source(self,p,ident):
-        self.d.policy.require(p,"files",2)
+        self.d.policy.manual_require(p,"files",2)
         if not self.d.shelf.epoch(p):
             raise ValueError()
         row=self.db.execute("""SELECT name,hash FROM docs WHERE project=? AND id=? AND stamp!='note'
@@ -153,7 +153,7 @@ class Assistance:
         return dict(name=label(row[0],160),revision=row[1])
 
     def watches(self,p):
-        if not self.d.policy.limit(p,"files") or not self.d.shelf.epoch(p):
+        if not self.d.policy.manual_limit(p,"files") or not self.d.shelf.epoch(p):
             return []
         rows=self.rows(p,"watch")
         for r in rows:
@@ -350,9 +350,9 @@ class Assistance:
             if op=="finish" and r["kind"]!="step":
                 raise ValueError()
             if r["kind"]=="watch" or r.get("doc"):
-                self.d.policy.require(p,"files",2)
+                self.d.policy.manual_require(p,"files",2)
             if r["kind"]=="skill":
-                self.d.policy.require(p,"practice",2)
+                self.d.policy.manual_require(p,"practice",2)
                 active=self.active(p).get(r["phrase"],{}).get("id")==r["id"]
                 title=f"Version {r['id']} · „{r['phrase']}“ → {rules.READS[r['target']]}"
                 title+=" · aktiv. Andere Versionen bleiben inaktiv." if active else " · inaktiv"
@@ -442,8 +442,8 @@ class Assistance:
         from ..inventory import catalog
         from ..speakers import capabilities
         d=self.d
-        level=min(d.policy.limit(p,k) for k in ("partner","memory"))
-        files=bool(d.policy.limit(p,"files") and d.shelf.epoch(p))
+        level=min(d.policy.manual_limit(p,k) for k in ("partner","memory"))
+        files=bool(d.policy.manual_limit(p,"files") and d.shelf.epoch(p))
         inventory=bool(d.inventory.level(p))
         docs=catalog.documents(d.inventory,p) if files else []
         items=[dict(id=r["id"],name=r["name"],asset=r["kind"]=="asset",docs=r.get("documents",[]))
@@ -454,7 +454,7 @@ class Assistance:
             if doc and not any(r["name"]==doc["name"] and r["hash"]==doc["revision"] for r in docs):
                 link["stale"]=True
         active=self.active(p)
-        skills=[dict(validity(r),active=active.get(r["phrase"],{}).get("id")==r["id"]) for r in self.rows(p,"skill")] if d.policy.limit(p,"practice") else []
+        skills=[dict(validity(r),active=active.get(r["phrase"],{}).get("id")==r["id"]) for r in self.rows(p,"skill")] if d.policy.manual_limit(p,"practice") else []
         stations,models=rooms.choices(d,p,s)
         load=d.front.governor.view()
         resources=dict(free=load.get("free"),cpu=load.get("cpu"),gpu=load.get("gpu",{}).get("busy"),

@@ -69,7 +69,7 @@ def summary(lines,alternatives=False):
 
 def weekend(desk,p,now=None,*,slots=None):
     """Largest continuous free slot within local 09–18 h, no event titles or remote feeds."""
-    desk.policy.require(p,"calendar",1)
+    desk.policy.manual_require(p,"calendar",1)
     stamp=int(time.time()) if now is None else now
     today=datetime.fromtimestamp(stamp,personal.ZONE)
     saturday=today+timedelta(days=(5-today.weekday() if today.weekday()!=6 else -1))

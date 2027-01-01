@@ -104,9 +104,11 @@ class Surveys:
             "revision": c.digest([key(r), data]),
         }
 
-    def check(self, p, s, r, level):
+    def check(self, p, s, r, level, op):
         self.v.check(p, s, level)
-        if not self.v.current(r) or self.v.level(p, r) < level:
+        # Continuous measurement outlives the authenticated interaction.
+        allowed = self.v.level(p, r, session=s if op != "start" else None)
+        if not self.v.current(r) or allowed < level:
             raise SurveyError("Projekt, Roboter und Gerätegrenze prüfen.")
 
     async def measure(self, r, view, preview=False):
@@ -245,7 +247,7 @@ class Surveys:
         dev = ident(args["device"])
         r = self.v.get(p, dev)
         level = 1 if op == "report" else 2
-        self.check(p, s, r, level)
+        self.check(p, s, r, level, op)
         marker = self.v.marker(p)
         rooms = self.d.nodes.rooms(p)
         data = self.data(r)
@@ -339,7 +341,7 @@ class Surveys:
                 "surveyRun"
             ):
                 raise SurveyError("Karte oder Verbindung geändert. Bitte erneut prüfen.")
-        self.check(p, s, r, level)
+        self.check(p, s, r, level, op)
         if (
             marker != self.v.marker(p)
             or (op != "report" and data != self.data(r))
