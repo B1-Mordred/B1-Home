@@ -170,7 +170,7 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
     resetAccess();
     $("vacSetup").hidden=$("vacGuide").hidden=true;
     $("vacKnown").value="";
-    empty("vacSetupTitle","vacSource","vacChoice");
+    empty("vacSetupTitle","vacSource","vacChoice","vacMatch");
     invalidate();
   }
   const choice=()=>val("vacKnown").trim();
@@ -184,13 +184,28 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
     $("vacUnlock").hidden=!!model.setup;
     $("vacGuide").hidden=!model.setup;
     if(!model.setup){
-      $("vacKnown").value="";empty("vacChoice");invalidate();resetAccess();return;
+      guide.auto="";guide.manual=false;
+      $("vacKnown").value="";empty("vacChoice","vacMatch");invalidate();resetAccess();return;
     }
     const candidates=announcements.filter(r=>r.kind==="vacuum"&&r.unassigned&&r.online&&r.via==="MQTT"&&
       (!r.source||r.source===guide.id));
-    const list=(candidates.some(r=>r.source)?candidates.filter(r=>r.source):candidates)
-      .filter(r=>validId(r.name));
+    // Only a project-scoped reservation made for this exact LAN discovery is evidence.
+    const reserved=candidates.filter(r=>r.source===guide.id);
+    const list=(reserved.length?reserved:candidates).filter(r=>validId(r.name));
+    const match=reserved.length===1&&list.length===1?list[0].name:"";
+    if(guide.auto&&guide.auto!==match){
+      $("vacKnown").value="";guide.auto="";
+      invalidate("Zuordnung nicht mehr aktuell. Verbindung erneut prüfen.");
+      hideConfig();
+    }
+    if(match&&!guide.manual&&!choice()&&!$("vacNew").open){
+      guide.auto=match;$("vacKnown").value=match;
+    }
+    text("vacMatch",guide.auto?"Für diesen Fund angelegter Zugang vorausgewählt. Kennung vergleichen und Verbindung prüfen.":
+      reserved.length>1?"Mehrere Zuordnungen. Kennung am Gerät prüfen.":!match?
+      "Keine eindeutige aktuelle Zuordnung. Kennung am Gerät vergleichen oder neue MQTT-Meldung abwarten.":"");
     options("vacChoice",[["","Kennung auswählen"],...list.map(r=>[r.name,r.name])]);
+    if(guide.auto)$("vacChoice").value=guide.auto;
     $("vacChoiceLabel").hidden=!list.length;
     if(checked&&checked!==choice())invalidate();
   }
@@ -215,8 +230,12 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
   };
   $("vacSetupClose").onclick=()=>{closeGuide();$("vacPanel").focus();};
   $("vacUnlockButton").onclick=()=>window.openDeviceAccess();
-  $("vacChoice").onchange=()=>{$("vacKnown").value=val("vacChoice");invalidate();resetAccess();};
-  $("vacKnown").oninput=()=>{$("vacChoice").value="";invalidate();resetAccess();};
+  function manualChoice(){
+    if(guide){guide.manual=true;guide.auto="";}
+    text("vacMatch","");
+  }
+  $("vacChoice").onchange=()=>{manualChoice();$("vacKnown").value=val("vacChoice");invalidate();resetAccess();};
+  $("vacKnown").oninput=()=>{manualChoice();$("vacChoice").value="";invalidate();resetAccess();};
   $("vacNewId").oninput=()=>dropDraft();
   $("vacNew").ontoggle=()=>{if(!$("vacNew").open)dropDraft();};
   $("vacDrop").onclick=()=>dropDraft();
@@ -269,7 +288,7 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
     try{out=await sendAction("confirm",{token:result.token,code,robot},current);}
     finally{
       if(mark===guide){
-        dropDraft();$("vacKnown").value=device;
+        manualChoice();dropDraft();$("vacKnown").value=device;
       }
     }
     if(mark!==guide||!model?.setup)return;
