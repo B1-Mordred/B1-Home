@@ -114,14 +114,28 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
             await expect(page.locator("#accountName")).to_have_text("Test")
             await expect(page.locator("#accountAccess")).to_have_text("Administrator · Stufe 4")
             await expect(page.locator("#accountTime")).to_have_text(re.compile(r"^00:1[45]:\d\d$"))
-            for width in (320, 390, 600, 768, 1024):
+            for width in (320, 376, 390, 600, 768, 1024):
                 await page.set_viewport_size({"width": width, "height": 640})
-                for selector in ("#accountPanel", "#topline", "#allStop", "#accountToggle"):
-                    self.assertTrue(await page.locator(selector).evaluate("""e => {
-                      const r = e.getBoundingClientRect();
-                      return r.width > 0 && r.left >= 0 && r.right <= innerWidth + 1 &&
-                        e.scrollWidth <= e.clientWidth + 1;
-                    }"""), (selector, width))
+                # Exercise the longest indicators without opening a microphone or camera.
+                self.assertEqual(await page.locator("#voiceOpen").evaluate("""voice => {
+                  const {hidden, textContent} = voice;
+                  const clipped = [];
+                  try {
+                    for (const label of ["Stimmen", "Stimmen · Bildauswertung", "Stimmen · Dauerbetrieb"]) {
+                      voice.hidden = false;
+                      voice.textContent = label;
+                      for (const id of ["accountPanel","topline","voiceOpen","allStop","accountToggle"]) {
+                        const el = document.getElementById(id), r = el.getBoundingClientRect();
+                        if (!r.width || r.left < 0 || r.right > innerWidth + 1 ||
+                            el.scrollWidth > el.clientWidth + 1) clipped.push([label,id]);
+                      }
+                    }
+                    return clipped;
+                  } finally {
+                    voice.hidden = hidden;
+                    voice.textContent = textContent;
+                  }
+                }"""), [], width)
             await page.click("#accountLock")
             await expect(page.locator("#accountToggle")).to_have_accessible_name("Benutzerkonto · Benutzer")
             await expect(page.locator("#main")).to_be_visible()
