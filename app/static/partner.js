@@ -3,7 +3,7 @@
 (()=>{
   const layer=$("pinLayer");
   let scope="",top=1,policyEpoch;
-  const models=new WeakMap();
+  const models=new WeakMap(),adminCopies=new WeakSet();
   function release(card){
     bounds.unobserve(card);models.get(card)?.();models.delete(card);
   }
@@ -87,10 +87,16 @@
       place(card,card.offsetLeft+(e.shiftKey?0:dir[0]*15),card.offsetTop+(e.shiftKey?0:dir[1]*15));
     };
   };
-  window.openPane=(title,text,model)=>{
+  // A floating copy outlives the desk that created it. Release its model
+  // as well as its visible text when that administrative access ends.
+  window.releaseAdminCopies=()=>{
+    for(const card of [...layer.children])if(adminCopies.has(card))remove(card);
+  };
+  window.openPane=(title,text,model,fromProject=true)=>{
     if(!active||!scope||(!text&&!model))return;
     if(layer.children.length>=5)remove(layer.firstElementChild);
     const card=element("section",undefined,"labPane"),bar=element("div",undefined,"bar"),grip=element("strong",title);
+    if(fromProject&&deviceAccess.active())adminCopies.add(card);
     const focus=()=>{card.style.zIndex=String(++top);};
     grip.tabIndex=0;grip.title="Verschieben mit Maus, Touch oder Pfeiltasten";
     card.setAttribute("aria-label",title);bar.append(grip,actionButton("×",()=>remove(card)));
@@ -106,9 +112,9 @@
     arrange();bounds.observe(card);
     grip.focus({preventScroll:true});
   };
-  $("pinText").onclick=()=>window.openPane("Arbeitskopie", $("editor").value);
+  $("pinText").onclick=()=>window.openPane("Arbeitskopie",$("editor").value,null,window.editorFromProject());
   $("feed").addEventListener("dblclick",e=>{
-    const row=e.target.closest("article");if(row)window.openPane("Gespräch",row.innerText);
+    const row=e.target.closest("article");if(row)window.openPane("Gespräch",row.innerText,null,false);
   });
 })();
 

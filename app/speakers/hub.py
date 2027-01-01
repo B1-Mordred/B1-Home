@@ -501,7 +501,7 @@ class Speakers:
 
     async def manage(self, sid, p, action, data):
         if action == "list":
-            generation = self.serial
+            generation = self.input_generation(p)
             version = self.direct_version
             rows = [
                 dict(id=v.ident, name=v.name, role=v.role, level=v.level, rights=v.rights,
@@ -539,7 +539,7 @@ class Speakers:
                                 if set(FLAGS) <= set(d["allow"]):
                                     stations.append("cam/" + d["id"])
                                     allowed["cam/" + d["id"]] = d["allow"]
-            if (self.local(sid) != p or self.serial != generation or self.direct_version != version
+            if (self.local(sid) != p or self.input_generation(p) != generation or self.direct_version != version
                     or self.terminal_revision.get(p) != terminal_revision):
                 raise ValueError()
             mode, remembered, reason = self.browser_mode(sid)

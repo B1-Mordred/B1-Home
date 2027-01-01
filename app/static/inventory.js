@@ -508,7 +508,12 @@ window.assistanceUI=({panel,sendAction,confirmAction,action,block})=>{
         };
         doc.control.onchange=chooseDocument;item.control.onchange=invalidate;
         review.append(compare,info);chooseDocument();
-        if(data.level>=4)review.append(action("Stand 30 Tage beobachten",()=>save("watch",{document:+doc()},sources)));
+        if(data.level>=4){
+          const watch=action("Stand 30 Tage beobachten",()=>save("watch",{document:+doc()},sources));
+          watch.disabled=!data.canWatch;
+          review.append(watch);
+          if(watch.disabled)review.append(element("p","Dokumentbeobachtung braucht aktive Automatik und Stufe 4 für Projekt, Werkstatt, Regeln, Gedächtnis und Dateien."));
+        }
       }
       for(const r of data.watches)remove(block(review,r.name,r.status+(r.monitoring?" · aktiv":" · beendet")),r,sources);
       const rules=group(lab,opened),test=element("div");
@@ -554,7 +559,10 @@ window.assistanceUI=({panel,sendAction,confirmAction,action,block})=>{
         g.append(element("p","Im gemeinsamen Modus werden Kalender, Aufgaben und Projektquellen nur an den privaten Empfang gesendet. Unter Stimmprofile mit Code aktivieren und abrufen."));
         if(data.level>=4){
           const message=field(g,"Hinweis",data.messages.map(v=>[v,v]));
-          g.append(action("Hinweis senden",()=>save("notify",{name:station(),value:message()},rooms)));
+          const notify=action("Hinweis senden",()=>save("notify",{name:station(),value:message()},rooms));
+          message.control.disabled=notify.disabled=!data.canNotify;
+          g.append(notify);
+          if(notify.disabled)g.append(element("p","Raumhinweise brauchen aktive Automatik und Stufe 4 für Projekt, Werkstatt, Regeln, Gedächtnis, Arbeitsplatz sowie Übergabe und Terminal-USB."));
         }
         if(data.models.length){
           const model=field(g,"Verknüpfte Baugruppe",data.models.map(v=>[v,v]));

@@ -565,6 +565,62 @@ class ManualAccess(voices.Rig, unittest.IsolatedAsyncioTestCase):
             self.assertIn(result.status, (403, 422))
             self.assertEqual(list(world.lessons(self.p)), [current, earlier])
 
+    async def test_administration_does_not_offer_delegated_actions_without_permission(self):
+        d = self.d
+        d.partner.enabled = d.automation = d.world.enabled = True
+        d.shelf.enable(self.p)
+        d.shelf.add(self.p, "Test.txt", "local", "stand-1", [("1", "Beispiel")])
+        limits = {k: 4 for k in authority.TOOLS}
+        for tool in ("rules", "files", "terminals", "world", "partner", "memory", None):
+            with self.subTest(tool=tool):
+                self.d.set_policy(self.p, 4, (limits | {tool: 0}) if tool else limits)
+                await self.sign(False)
+                data = await self.request(action="assistance", verb="view")
+                self.assertEqual(data["level"], 4)
+                self.assertEqual(len(data["docs"]), 1)
+                self.assertEqual(data["canWatch"], tool in (None, "terminals", "world"))
+                self.assertEqual(data["canNotify"], tool in (None, "files"))
+                watch = await self.api(action="assistance", verb="watch", value=dict(document=data["docs"][0]["id"]))
+                self.assertEqual(watch.status == 200, data["canWatch"])
+                await self.end_devices()
+        d.automation = False
+        await self.sign(True)
+        data = await self.request(action="assistance", verb="view")
+        self.assertEqual(data["level"], 4)
+        self.assertFalse(data["canWatch"] or data["canNotify"])
+
+    async def test_profile_list_matches_project_after_waiting_for_inventory(self):
+        self.cap(4)
+        await self.sign(False)
+        self.front.rooms.enabled = True
+        self.assertIsNone(self.h.project)
+        view = dict(action="list")
+
+        async def edit_other_project(*args):
+            self.h.lock(project="Nebenraum", keep_browser=True)
+            return []
+
+        with patch("app.cameras.hub.request", side_effect=edit_other_project) as other:
+            before = await self.api("speakers", **view)
+            other.assert_awaited_once()
+            self.assertEqual(before.status, 200)
+            self.assertEqual((await before.json())["profiles"][0]["level"], 4)
+
+        async def edit_current_project(*args):
+            change = await self.api("speakers", action="update", id=self.ident, code=self.code,
+                                    **dict(voices.fields("guest"), level=0, rights=[]))
+            self.assertEqual(change.status, 200)
+            return []
+
+        with patch("app.cameras.hub.request", side_effect=edit_current_project) as same:
+            stale = await self.api("speakers", **view)
+            same.assert_awaited_once()
+            self.assertEqual(stale.status, 403)
+        with patch("app.cameras.hub.request", return_value=[]):
+            current = await self.api("speakers", **view)
+            self.assertEqual(current.status, 200)
+            self.assertEqual((await current.json())["profiles"][0]["level"], 0)
+
     async def check_profile_while_waiting(self, action):
         from app.speakers import profiles
         self.cap(4)

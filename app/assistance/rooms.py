@@ -73,10 +73,13 @@ def apply(d,p,op,row):
         r["projection"]=(time.monotonic()+300,row)
 
 
+def can_notify(w,p):
+    return bool(w.d.automation and w.level(p,"partner","terminals","rules")>=4)
+
+
 def notice(w,r):
     deadline,text=r.pop("notice",(0,""))
-    if (deadline>time.monotonic() and w.d.automation and
-            w.level(r["p"],"partner","terminals","rules")>=4):
+    if deadline>time.monotonic() and can_notify(w,r["p"]):
         return dict(notice=text)
     return {}
 

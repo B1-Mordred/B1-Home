@@ -40,6 +40,7 @@ const deviceAccess=(()=>{
     display();
     if(wasOpen){
       statusRevision++;
+      window.releaseAdminCopies?.();
       if(invalidate){
         const dialog=$("confirm");
         if(dialog.open&&dialog.hasAttribute("data-admin-confirm")){

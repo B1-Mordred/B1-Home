@@ -19,8 +19,8 @@ import test_cameras
 
 class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
     @asynccontextmanager
-    async def manual_admin(self, *, pin=False, width=1280):
-        self.cap(0)
+    async def manual_admin(self, *, pin=False, width=1280, level=0):
+        self.cap(level)
         desk = self.front.desk
         root = Path(self.temp.name) / "synthetic-projects"
         desk.files.root = root
@@ -63,6 +63,60 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(errors)
             finally:
                 await browser.close()
+
+    async def test_admin_assistance_marks_automation_separately(self):
+        desk = self.front.desk
+        desk.automation = desk.partner.enabled = desk.world.enabled = True
+        desk.shelf.enable(self.p)
+        desk.shelf.add(self.p, "Test.txt", "local", "stand-1", [("1", "Beispiel")])
+        station = dict(name="Links", room="Proberaum", shared=False, active=True, talk=False)
+        with patch("app.assistance.rooms.choices", return_value=([station], [])):
+            async with self.manual_admin(pin=True, level=3) as (page, _):
+                await page.click("#assistNav")
+                panel = page.locator("#assistance")
+                await panel.get_by_text("Datenblätter und Änderungen", exact=True).click()
+                await panel.get_by_text("Raumausgabe", exact=True).click()
+                await expect(panel.get_by_role("combobox", name="Projektdatei", exact=True)).to_be_enabled()
+                await expect(panel.get_by_text("Gemeinsam genutzt", exact=True)).to_be_enabled()
+                await expect(panel.get_by_text("Stand 30 Tage beobachten", exact=True)).to_be_disabled()
+                await expect(panel.get_by_text("Hinweis senden", exact=True)).to_be_disabled()
+                await expect(panel).to_contain_text("Dokumentbeobachtung braucht")
+                await expect(panel).to_contain_text("Raumhinweise brauchen")
+
+    async def test_admin_lock_releases_pinned_file_but_keeps_typed_copy(self):
+        async with self.manual_admin() as (page, _):
+            await page.click("#work")
+            await page.click('button[data-panel="tools"]')
+            await page.select_option("#toolPath", "Farbe.txt")
+            await page.click("#runTool")
+            await expect(page.locator("#editor")).to_have_value("Späte Antwort")
+            await page.click("#pinText")
+            pins = page.locator("#pinLayer > .labPane")
+            await expect(pins).to_have_count(1)
+            await expect(pins.first).to_contain_text("Späte Antwort")
+            await page.click("#work")
+            await page.click('button[data-panel="tools"]')
+            await page.fill("#editor", "Eigene Arbeitskopie")
+            await page.click("#pinText")
+            await expect(pins).to_have_count(2)
+            await page.click("#manageOpen")
+            await page.click("#manageAdminLock")
+            await page.wait_for_function("()=>!deviceAccess.active()")
+            self.assertNotIn("Späte Antwort", await page.text_content("#pinLayer"))
+            self.assertIn("Eigene Arbeitskopie", await page.text_content("#pinLayer"))
+            self.assertEqual(await pins.count(), 1)
+
+    async def test_personal_admin_lock_releases_workshop_pane(self):
+        self.front.desk.partner.enabled = True
+        async with self.manual_admin(pin=True) as (page, _):
+            await page.click("#partnerNav")
+            await page.click('[data-tab="labMemory"]')
+            await page.fill("#labFact", "Notiz zur Planung")
+            await page.click("#labPin")
+            pins = page.locator("#pinLayer > .labPane")
+            await expect(pins).to_have_count(1)
+            await page.evaluate("deviceAccess.lock()")
+            self.assertEqual(await pins.count(), 0)
 
     async def test_transferred_desktop_text_is_cleared_on_lock(self):
         from app import visioncheck

@@ -429,7 +429,7 @@
     // up again, using the freshly authorized list. Never restore old notes.
     // Never carry loaded data, passwords or open confirmations into another view.
     const project=state.project,policy=state.policy.epoch,session=noteSession;
-    const draft=!original&&!savedEditor.body&&!savedEditor.path&&editorDirty()?
+    const draft=!window.editorFromProject()&&editorDirty()?
       {body:val("editor"),path:val("targetFile")}:null;
     const caps=capDraft,applications=extra.drafts();
     const selection=fromStatus&&panel.dataset.section==="partner"&&partner.savingNote();
@@ -1511,6 +1511,7 @@
   $("editor").addEventListener("input",editorSize);
   $("targetFile").addEventListener("input",editorSize);
   editorSize();
+  window.editorFromProject=()=>!!(original||savedEditor.body||savedEditor.path);
   function editorDirty(){
     return val("editor")!==savedEditor.body||val("targetFile")!==savedEditor.path;
   }

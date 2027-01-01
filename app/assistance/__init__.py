@@ -12,6 +12,7 @@ from ..speakers import dialog, profiles
 from . import knowledge, planning, rooms
 
 STEP_LIMIT=32
+WATCH_TOOLS=("partner","rules","memory","files")
 
 SCHEMA="""
 CREATE TABLE IF NOT EXISTS assistance(
@@ -152,6 +153,11 @@ class Assistance:
             raise ValueError()
         return dict(name=label(row[0],160),revision=row[1])
 
+    def can_watch(self,p):
+        d=self.d
+        return bool(d.automation and not d.initiative.private(p) and
+                    all(d.policy.limit(p,k)>=4 for k in WATCH_TOOLS))
+
     def watches(self,p):
         if not self.d.policy.manual_limit(p,"files") or not self.d.shelf.epoch(p):
             return []
@@ -181,8 +187,7 @@ class Assistance:
         with self.db:
             self.db.execute("DELETE FROM assistance WHERE expires<=?",(int(time.time()),))
         for p in list(self.watch):
-            if (not self.d.automation or self.d.initiative.private(p) or self.d.policy.stopped or
-                    any(self.d.policy.limit(p,k)<4 for k in ("partner","rules","memory","files"))):
+            if not self.can_watch(p):
                 self.watch.pop(p,None)
                 continue
             active={}
@@ -318,7 +323,7 @@ class Assistance:
             fields(a,("document",))
             if not self.d.automation:
                 raise ValueError()
-            for tool in ("rules","memory","partner","files"):
+            for tool in WATCH_TOOLS:
                 self.d.policy.require(p,tool,4)
             r=self.source(p,integer(a["document"],1))
             return r,r["name"]+" · 30 Tage oder bis zum nächsten Neustart · lokal",30
@@ -461,6 +466,7 @@ class Assistance:
                        priority=load.get("priority",""))
         steps=self.rows(p,"step")
         return dict(resources=resources,stations=stations,models=models,messages=rooms.MESSAGES,level=level,
+                    canWatch=self.can_watch(p),canNotify=rooms.can_notify(d.world,p),
                     draftScope=fingerprint([p,self.epoch(p)]),
                     steps=[validity(r) for r in steps],stepLimit=STEP_LIMIT,stepVersion=fingerprint(steps),
                     canPlan=level>=2 and d.inventory.level(p)>=2,items=items,links=links,
