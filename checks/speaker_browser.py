@@ -541,6 +541,10 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
             await expect(page.locator("#preview")).to_be_empty()
             await expect(page.locator("#demoCells")).to_be_empty()
             await expect(page.locator("#officeBody")).to_have_value("")
+            await expect(page.locator("#deskMessage")).to_contain_text("Lernfreigabe")
+            await expect(page.locator("#deskMessage")).to_be_visible()
+            await expect(page.locator("#deskMessage")).not_to_contain_text("Entwurf bleibt")
+            await expect(page.locator("#demoStart")).to_be_visible()
             self.assertFalse(self.front.desk.board.state(self.p)["lessons"])
 
     async def test_lock_with_loaded_office_reports_end_of_lesson(self):
@@ -555,6 +559,22 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
             await expect(page.locator("#wTitle")).to_have_value("Lokaler Auftrag")
             await expect(page.locator("#demoCells")).to_be_empty()
             await expect(page.locator("#officeBody")).to_have_value("")
+
+    async def test_pin_lock_keeps_lesson_notice_without_an_order(self):
+        async with self.manual_admin(pin=True, level=4) as (page, _):
+            await page.click("#deskClose")
+            await self.prepare_table(page)
+            await self.transfer_desktop(page)
+            await self.visit_admin_section(page, "controlCenter")
+            await page.evaluate("deviceAccess.lock()")
+            await expect(page.locator("#deskMessage")).to_contain_text("Lernfreigabe")
+            await expect(page.locator("#deskMessage")).to_be_visible()
+            await expect(page.locator("#deskMessage")).to_contain_text("Entwurf bleibt")
+            await expect(page.locator("#demoStart")).to_be_visible()
+            await expect(page.locator("#wTitle")).to_have_value("")
+            await expect(page.locator("#officeTitle")).to_have_value("Eigener Titel")
+            await expect(page.locator("#officeBody")).to_have_value("")
+            await expect(page.locator("#demoCells")).to_be_empty()
 
     async def test_policy_change_removes_imports_but_keeps_typed_criteria(self):
         desk = self.front.desk

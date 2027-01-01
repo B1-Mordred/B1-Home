@@ -490,12 +490,20 @@
     const lesson=inBoard&&(lessonHint||!$("demoActive").hidden||ctrl?.lesson);
     const selection=fromStatus&&panel.dataset.section==="partner"&&partner.savingNote();
     const login=deviceAccess.generation();
-    if((!draft&&!caps&&!applications&&!selection&&!order)||!active||project!==settingsProject){window.deskReset();return;}
+    const ownDraft=draft||caps||applications||order;
+    if((!ownDraft&&!selection&&!lesson)||!active||project!==settingsProject){window.deskReset();return;}
     reset();
     show("overview");
     run(async()=>{
       const mark=epoch;
-      await reload();
+      try{await reload();}
+      catch(error){
+        if(lesson&&mark===epoch&&session===noteSession&&project===settingsProject){
+          error.message="Lernfreigabe beendet. Aktualisierung fehlgeschlagen. Bitte Projekt neu laden.";
+          error.field=$("demoStart");
+        }
+        throw error;
+      }
       if(mark!==epoch||session!==noteSession||project!==settingsProject||login!==deviceAccess.generation()||
           state?.project!==project||!panel.open)return;
       if(state.initiative.stopped){window.deskReset();return;}
@@ -503,22 +511,23 @@
         for(const [id,value] of order)$(id).value=value;
         $("workSetup").open=true;
       }
-      function showRevocation(){
+      function showRevocation(retained){
         show("controlCenter");
         $("workLearn").open=true;
         ctrl.superseded=true;
-        info("Lernfreigabe widerrufen. Bitte Lernen neu starten. Dein eigener Entwurf bleibt in diesem Tab.",true,$("demoStart"));
+        const hint=retained?" Dein eigener Entwurf bleibt in diesem Tab.":"";
+        info("Lernfreigabe widerrufen. Bitte Lernen neu starten."+hint,true,$("demoStart"));
       }
       if(policyChange||state.policy.epoch!==policy){
         // Recreate only unsaved text from empty local fields. Never restore
         // old tool limits, selected files, links, passwords or confirmations.
         const office=applications?.office;
-        if(!office&&!order){window.deskReset();return;}
+        if(!office&&!order&&!lesson){window.deskReset();return;}
         if(office){
           extra.restoreDrafts({office});
           $("officeBody").closest("details").open=true;
         }
-        if(lesson)return showRevocation();
+        if(lesson)return showRevocation(office||order);
         show(inBoard||!office?"controlCenter":"apps");
         return "Rechte geändert. Dein ungespeicherter Entwurf bleibt in diesem Tab.";
       }
@@ -529,7 +538,7 @@
         editorSize();
       }
       if(applications)extra.restoreDrafts(applications);
-      if(lesson&&order)return showRevocation();
+      if(lesson)return showRevocation(ownDraft);
       if(selection){
         if(!state.deviceAdmin?.active&&state.partner?.available&&!state.policy.stopped&&
             Math.min(state.policy.level,state.policy.tools.partner??0,state.policy.tools.memory??0)>=1&&
