@@ -400,6 +400,10 @@ class CameraFree(unittest.IsolatedAsyncioTestCase):
         api = g.library.providers["films"]
         row = api.convert(VIDEO)
         api.details = AsyncMock(return_value={})
+        g.stream_host = AsyncMock(return_value="local.invalid")
+        g.play = AsyncMock()
+        remember = self.enterContext(patch.object(g.setup, "remember"))
+        tv = SimpleNamespace(mode="samsung")
         for result, expected in (
             ({"generalDecisionCode": "1000", "directPlayDecisionCode": 3001}, "Original 3001"),
             ({"generalDecisionCode": 1001, "directPlayDecisionCode": 3000,
@@ -414,7 +418,9 @@ class CameraFree(unittest.IsolatedAsyncioTestCase):
                 with self.subTest(expected=expected, mode=mode):
                     api.api = AsyncMock(return_value=dict(result, generalDecisionText="privat"))
                     with self.assertRaisesRegex(library.Problem, expected) as caught:
-                        await g.prepare(P, "", api, row, None, {"mode": mode})
+                        await g.start(P, "", api, row, tv, {"mode": mode})
+                    remember.assert_not_called()
+                    g.play.assert_not_awaited()
                     self.assertNotIn("privat", str(caught.exception))
                     self.assertNotIn("Pass", str(caught.exception))
                     api.api.assert_awaited_once()
