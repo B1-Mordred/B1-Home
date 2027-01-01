@@ -571,13 +571,27 @@ class Plex:
                 },
             ),
         )
-        if (
-            number(result.get("generalDecisionCode")) != 1000
-            or number(result.get("directPlayDecisionCode", 1000)) != 1000
-        ):
-            raise Problem(
-                "Plex hat die Originalwiedergabe nicht erlaubt. Freigabe, Pass und Bandbreite prüfen."
-            )
+        # Only show the two bounded status codes. Free text can include private paths.
+        def decision(key):
+            value = result.get(key) if isinstance(result, dict) else None
+            if type(value) in (str, int) and re.fullmatch(r"[1-9][0-9]{3}", str(value)):
+                return int(value)
+            return None
+
+        general = decision("generalDecisionCode")
+        direct = decision("directPlayDecisionCode")
+        if general is None or ("directPlayDecisionCode" in result and direct is None):
+            raise Problem("Plex lieferte keine eindeutige Wiedergabeentscheidung. Bitte erneut versuchen.")
+        if general == 1000 and direct in (None, 1000):
+            return
+        codes = f"Gesamt {general}" + (f", Original {direct}" if direct is not None else "")
+        if general == 1001 and decision("transcodeDecisionCode") == 1000:
+            reason = "Plex erlaubt die Serverumwandlung. B1 benötigt das Original auch für „Kompatibel“."
+        elif general == 1000:
+            reason = "Plex erlaubt die Wiedergabe, aber kein Original für B1. Andere Fassung prüfen."
+        else:
+            reason = "Plex gibt das Original für B1 nicht frei. Anderes Video derselben Quelle und Remote-Freigabe prüfen."
+        raise Problem(f"{reason} ({codes})")
 
     async def report(self, row, sid, state, position):
         if row["kind"] == "photo":

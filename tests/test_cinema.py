@@ -393,6 +393,37 @@ class CameraFree(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(catalog.cache)
         plex.api.assert_awaited_once()
 
+    async def test_plex_decision_keeps_server_text_private_and_never_starts_on_refusal(self):
+        src = SOURCE | {"type": "plex", "url": "https://plex.example.org:32400"}
+        (self.root / "films.token").write_text("only-a-test")
+        g = gateway.Gateway({"sources": [src]}, None, self.root, self.root, True)
+        api = g.library.providers["films"]
+        row = api.convert(VIDEO)
+        api.details = AsyncMock(return_value={})
+        for result, expected in (
+            ({"generalDecisionCode": "1000", "directPlayDecisionCode": 3001}, "Original 3001"),
+            ({"generalDecisionCode": 1001, "directPlayDecisionCode": 3000,
+              "transcodeDecisionCode": "1000"}, "Serverumwandlung"),
+            ({"generalDecisionCode": 2000}, "Gesamt 2000"),
+            ({"generalDecisionCode": "1001", "directPlayDecisionCode": "3000"}, "Gesamt 1001"),
+            ({}, "keine eindeutige"),
+            ({"generalDecisionCode": 1000, "directPlayDecisionCode": None}, "keine eindeutige"),
+            ({"generalDecisionCode": "privat"}, "keine eindeutige"),
+        ):
+            for mode in ("original", "copy", "convert"):
+                with self.subTest(expected=expected, mode=mode):
+                    api.api = AsyncMock(return_value=dict(result, generalDecisionText="privat"))
+                    with self.assertRaisesRegex(library.Problem, expected) as caught:
+                        await g.prepare(P, "", api, row, None, {"mode": mode})
+                    self.assertNotIn("privat", str(caught.exception))
+                    self.assertNotIn("Pass", str(caught.exception))
+                    api.api.assert_awaited_once()
+                    self.assertFalse(g.sessions)
+        for response in ({"generalDecisionCode": 1000},
+                         {"generalDecisionCode": "1000", "directPlayDecisionCode": 1000}):
+            api.api = AsyncMock(return_value=response)
+            await api.permit(row, "session")
+
     async def test_plex_pages_detail_decision_timeline(self):
         src = SOURCE | {"type": "plex", "url": "https://plex.example.org:32400"}
         (self.root / "films.token").write_text("only-a-test")
