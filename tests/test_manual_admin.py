@@ -410,6 +410,21 @@ class ManualAccess(voices.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("demo55", self.s)
         self.assertFalse(self.d.board.state(self.p)["lessons"])
 
+    async def test_table_after_personal_revocation_accepts_only_a_new_attempt(self):
+        begin = self.worksheet()
+        self.cap(2)
+        await self.sign(True)
+        await self.request(**begin)
+        show = dict(action="mission", verb="show", value=dict(instruction="Summe B1:B2", expected="25"))
+        await self.request(**show)
+        self.assertEqual(await self.change(""), 200)
+        self.assertEqual((await self.api(**show, proof="")).status, 422)
+        self.assertEqual(len((await self.request(**begin, proof=""))["cells"]), 2)
+        self.assertFalse(self.s["demo55"]["steps"])
+        self.assertIn("25", (await self.request(**show, proof=""))["text"])
+        await self.request(action="mission", verb="end", proof="")
+        self.assertFalse(self.d.board.state(self.p)["lessons"])
+
     async def test_table_pin_timeout_during_sheet_read_discards_unfinished_changes(self):
         import time
 

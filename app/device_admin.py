@@ -50,13 +50,10 @@ class Grant:
     proof: str = field(default_factory=lambda: secrets.token_hex(32), repr=False)
     serial: str = field(default_factory=lambda: secrets.token_hex(16))
 
-    def expired(self):
-        return time.monotonic() >= self.setup[2]
-
     def verify(self, desk, project, session):
         if (session.get("deviceAdmin") is not self or session.get("deviceGrant") is not self.setup
                 or self.setup[0] != project
-                or self.expired()):
+                or time.monotonic() >= self.setup[2]):
             raise ValueError()
 
 

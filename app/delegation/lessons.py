@@ -92,14 +92,18 @@ def check_operator(d, p, s):
     # The in-memory demonstration belongs to the original administrator tab.
     # A different tab must neither use it nor discard it on behalf of the owner.
     operator = s.get("demo55", {}).get("operator")
-    if operator is not None and (operator.expired() or s.get("deviceAdmin") is not operator):
-        # Natural PIN expiry is independent of the five-minute lesson timer.
-        s.pop("demo55", None)
-        operator = None
     selected = manual.session(d, p)
+    if operator is not None and (selected is not s or s.get("deviceAdmin") is not operator):
+        # A PIN can expire or be withdrawn independently of the lesson timer.
+        try:
+            operator.verify(d, p, s)
+        except ValueError:
+            s.pop("demo55", None)
+        else:
+            raise LessonEnded(REVOKED)
     if selected is s:
         return s["deviceAdmin"]
-    if operator is not None or manual.selection(d.policy, p) is not None:
+    if manual.selection(d.policy, p) is not None:
         raise LessonEnded(REVOKED)
     return None
 
