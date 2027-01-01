@@ -15,6 +15,7 @@ window.boardUI=({panel,sendAction,confirmAction,action,bind,options,block,reload
   const read=(verb,value={})=>sendAction("mission",{verb,value});
   const done=["Abgebrochen","Übernommen","Abgelaufen","Erledigt"];
   let initial=true,selected=null,timer=null,first="",state=null;
+  let orderLimit=0;
   const hideReading=()=>{$("wReading").hidden=true;selected=null;empty("wRead","wRelation","wReadingTitle");};
   const endDemo=()=>{
     clearTimeout(timer);first="";$("demoActive").hidden=$("demoEnd").hidden=true;$("demoStart").disabled=false;
@@ -23,7 +24,7 @@ window.boardUI=({panel,sendAction,confirmAction,action,bind,options,block,reload
     for(const id of ["demoText","demoResult","demoName"])$(id).value="";
   };
   function reset(){
-    initial=true;state=null;endDemo();hideReading();hideEvents();
+    initial=true;state=null;orderLimit=0;endDemo();hideReading();hideEvents();
     empty("standingCount","standingPlan","standingOrders","standingDraft");
     $("standingText").value=$("standingExample").value="";
     $("standingQuiet").checked=$("standingRestart").checked=false;
@@ -76,14 +77,15 @@ window.boardUI=({panel,sendAction,confirmAction,action,bind,options,block,reload
     $("wStart").disabled=n<3;if(n<3)$("wStart").value="";
     const required=k==="cad"?4:k==="tests"?3:1;
     const valid=n>=required&&num("wLimit")>=actionCount[k];
-    $("wCreate").disabled=!valid||n<2||!state.available;
+    $("wCreate").disabled=!valid||n<2||n>orderLimit||!state.available;
     $("wDry").disabled=n<1||!state.available||!valid;
     const tip={report:"Auch bestätigte Schritte zählen als Beleg.",compare:"Mindestens zwei Dateien mit gemeinsamen Merkmalen.",
       cad:"Eine B1-Baugruppe. Kriterium „Geometrie“. Nur auf Stufe 4.",
       sheet:"Eine XLSX-Datei und das Blatt der Lernvorlage. Als Kriterium den Rechenweg angeben.",
       tests:"Testdatei test_*.py wählen. Kriterium „Tests“. Nur ein freigegebener Stand im isolierten Testdienst."}[k];
     $("wInfo").textContent=tip+" · "+actionCount[k]+" Aktion(en) je Lauf."+
-      (valid?"":" Stufe oder Aktionsgrenze prüfen.")+(n===2?" Auf Stufe 2 bestätigst du jede Ablage.":"");
+      (valid?"":" Stufe oder Aktionsgrenze prüfen.")+
+      (n>orderLimit?" Nur Simulation. Für Aufträge gelten die KI-Grenzen.":n===2?" Auf Stufe 2 bestätigst du jede Ablage.":"");
   }
   for(const id of ["wKind","wCap","wTrigger","wLimit"])$(id).onchange=choices;
   function edit(){
@@ -341,15 +343,21 @@ window.boardUI=({panel,sendAction,confirmAction,action,bind,options,block,reload
     $("workDraft").hidden=!b.draft;$("draftTitle").textContent=b.draft;
     $("wBrief").textContent=b.briefing;
     $("useDraft").textContent=b.handoff?"Übergabe prüfen":"Entwurf öffnen";
-    const cap=Math.min(s.policy.level,s.policy.tools.delegation,s.policy.tools.plan,s.policy.tools.memory);
-    options("wCap",levels.map((x,i)=>[i,x]).slice(0,cap+1));
+    const planner=Math.min(s.policy.level,s.policy.tools.delegation,s.policy.tools.plan);
+    $("wSuggest").disabled=planner<1||!b.available;
+    $("wPlanHint").hidden=planner>=1;
+    orderLimit=Math.min(planner,s.policy.tools.memory);
+    const manual=s.deviceAdmin?.system&&!s.initiative.stopped;
+    const draftLimit=manual?4:orderLimit;
+    const caps=levels.map((x,i)=>[i,i>orderLimit?x+" · Nur Simulation":x]);
+    options("wCap",caps.slice(manual?1:0,draftLimit+1));
     const src=s.files.filter(f=>!f.startsWith("Ergebnisse/")).map(f=>[f,f]);
     options("wFile",src);options("demoFile",src.filter(([v])=>v.endsWith(".xlsx")));
     options("fSource",[["","Eigene Angabe"],...src]);
     options("wGoal",[[0,"Eigenständig"],...b.goals.map(x=>[x.id,x.title])]);
     options("wLesson",[[0,"Vorlage wählen"],...b.lessons.map(x=>[x.id,x.name])]);
     if(initial){
-      $("wCap").value=String(Math.min(cap,2));initial=false;
+      $("wCap").value=String(manual&&!orderLimit?1:Math.min(orderLimit,2));initial=false;
       for(const [k,v] of Object.entries(defaults))$(k).value=v;
       $("wDue").value=new Date(Date.now()+7*86400000).toISOString().slice(0,10)+"T18:00";
     }

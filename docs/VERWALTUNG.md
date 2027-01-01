@@ -54,6 +54,10 @@ Beide Anmeldungen geben dieselben manuellen Rechte. Das schließt bereits einger
 
 Zur ersten Anmeldung am B1 dient der B1-Anmeldecode. Im bereits angemeldeten Browser kannst du den persönlichen Zugang mit der [achtstelligen PIN](SPRACHDIALOG.md#persönlicher-code-für-getippte-befehle) öffnen. Fehlt die PIN, wähle **Persönlichen Code einrichten**. Eine Stimmprüfung, ein Projekt auf Stufe 4 oder eine offene Profiländerung allein erteilen keine Adminrechte. Nach fünf fehlgeschlagenen PIN-Prüfungen gilt eine Wartezeit von fünf Minuten. Eine erneute Bestätigung verlängert die laufende Adminfreigabe nicht.
 
+### Entwürfe prüfen
+
+Öffne in der **Werkstatt** die 3D-Vorschau eines geeigneten Projektmodells oder wähle es unter **Anwendungen**. Bei freigeschalteten Diensten kannst du auch auf Projektstufe 0 im **Kontrollzentrum** einen eigenen [Auftragsentwurf simulieren](JARVIS-5.5.md#erste-probe-ohne-hardware) und unter **Eigeninitiative** den [Einmaltest](JARVIS-5.0.md#erste-probe) nutzen. Zum Anlegen von Aufträgen und zum Aktivieren regelmäßiger Aktionen brauchst du die zugehörigen KI-Freigaben.
+
 ### Geräte als Admin
 
 1. Melde dich auf deinem eigenen Gerät mit dem **B1-Anmeldecode** an. Prüfe unter **Verwaltung** die Anzeige **Systemadministrator · Sperren** und das ausgewählte Projekt.

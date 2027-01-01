@@ -463,6 +463,9 @@
   }
   window.onDeviceAccessLost=(fromStatus=false)=>{
     if(state?.deviceAdmin?.active){
+      // Drop completed previews on lock, even if a different tab of the desk is open.
+      // Keep the user's own task and milestone inputs.
+      empty("wPreview","initTestResult");
       // Drop controls now, even when another view or a modal is on top.
       // Sensitive administrative views must not survive expiry or a lock.
       // Keep unrelated editor drafts when only the device controls were open.

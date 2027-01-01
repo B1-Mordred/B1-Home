@@ -64,7 +64,7 @@ window.studioUI=({sendAction,show,measures})=>{
   }
   const rank=path=>["fcstd","scad","step","stp","stl","json"].indexOf(path.split(".").pop().toLowerCase());
   const allowed=s=>s.partner?.available&&!s.initiative.stopped&&!$("dimensionNav").hidden&&
-       Math.min(s.policy.tools.cad,s.policy.tools.files)>=2;
+       (s.deviceAdmin?.system||Math.min(s.policy.tools.cad,s.policy.tools.files)>=2);
   const accepts=(s,path)=>allowed(s)&&rank(path)>=0;
   async function enter(s,preferred){
     const previous=preferred||files.value;

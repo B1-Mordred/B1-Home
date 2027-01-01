@@ -37,6 +37,8 @@ Für neu gebaute Sprach- oder Kameraerweiterungen zusätzlich die lokal gebauten
 
 ## Erste Probe ohne Hardware
 
+Ein Systemadministrator kann einen Entwurf auch auf Projektstufe 0 manuell **simulieren**. Die Auswahl **Nur Simulation** zeigt, welche Stufen über der Grenze für echte Aufträge liegen. Die Vorschau legt keinen Auftrag an. Quellen im Projektindex brauchen weiterhin die Freigabe des Index. Bei gesperrtem KI-Planer trägst du die Schritte selbst ein. Für **Schritte lokal entwerfen** brauchen Projekt, Projektaufträge und Aufträge mindestens Stufe 1.
+
 1. Wähle ein leeres Testprojekt außerhalb eines privaten Gesprächs. Prüfe unter **Arbeit → Autonomie** die Stufe 2 für Projekt, Projektaufträge, Planung, Dateien, Gedächtnis und Office. Für die spätere Ablage muss `B1_FILE_WRITES=true` sein.
 2. Unter **Wissen** den Projektordner freigeben. Lege darin `Soll.txt` mit der Zeile `Breite = 80 mm` und `Ist.txt` mit `Breite = 78 mm` an. Warte, bis beide Quellen im Index bereit sind.
 3. Im **Kontrollzentrum** einen Projektauftrag anlegen. Als Ziel „Breite der Halterung vergleichen“, als Ergebnis **Quellenvergleich mit XLSX**, als Quellen die beiden Dateien und als Erfolgskriterium `Breite = 80 mm` eintragen. Das Aktionsbudget muss mindestens 2 betragen.

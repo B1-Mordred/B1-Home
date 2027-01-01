@@ -62,6 +62,36 @@ class ManualAccess(voices.Rig, unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(self.d.policy.view(self.p), policy)
         self.assertFalse(self.h.sources or self.up.requests)
 
+    async def test_admin_one_off_previews_do_not_enable_periodic_work(self):
+        import time
+
+        self.d.automation = True
+        engine = self.d.initiative
+        initial = engine.config(self.p)
+        config = dict(initial[0], simulate=False, agenda=True, learn=False)
+        request = dict(action="initiative", verb="test", config=config)
+        report = dict(title="Farbauswahl", criteria=["Farbe"], cap=3, due=int(time.time()) + 3600)
+        draft = dict(action="mission", verb="dry", value=report)
+        for pin in (False, True):
+            with self.subTest(pin=pin):
+                await self.sign(pin)
+                preview = await self.request(**request)
+                self.assertEqual(preview["text"], "Test ohne Speicherung")
+                result = await self.request(**draft)
+                self.assertIn("keine Ausführung", result["text"])
+                self.assertFalse(engine.allowed(self.p, config))
+                self.assertFalse(engine.allowed(self.p, dict(config, simulate=True)))
+                self.assertNotEqual((await self.api(action="initiative", verb="configure", value=config)).status, 200)
+                self.assertNotEqual((await self.api(action="mission", verb="create", value=report)).status, 200)
+                self.assertFalse(self.d.board.state(self.p)["orders"])
+                self.assertEqual(engine.config(self.p), initial)
+                self.assertFalse(engine.state(self.p)["history"])
+                await self.end_devices()
+                for case in (request, draft):
+                    self.assertNotEqual((await self.api(**case, proof="")).status, 200)
+        self.assertFalse(self.up.requests)
+        self.assertEqual(self.d.policy.view(self.p)["level"], 0)
+
     async def test_direct_control_never_changes_policy_or_background_tasks(self):
         await self.unlock()
         policy = self.d.policy

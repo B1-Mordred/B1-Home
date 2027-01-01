@@ -64,6 +64,73 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
             finally:
                 await browser.close()
 
+    async def visit_admin_section(self, page, section):
+        await page.click("#manageOpen")
+        await page.fill("#manageSearch", "")
+        await page.click(f'[data-route="{section}"]')
+        await page.wait_for_selector(f'#desk[open][data-section="{section}"]')
+        await expect(page.locator("#desk")).not_to_have_attribute("aria-busy", "true")
+
+    async def test_admin_model_and_simulations_at_zero(self):
+        await self.check_admin_previews(pin=False)
+
+    async def test_pin_model_and_simulations_at_zero(self):
+        await self.check_admin_previews(pin=True)
+
+    async def check_admin_previews(self, *, pin):
+        import json
+
+        desk = self.front.desk
+        desk.automation = desk.partner.enabled = True
+        async with self.manual_admin(pin=pin, width=390 if pin else 1280) as (page, _):
+            if pin:
+                await page.click("#deskClose")
+                await expect(page.locator("#desk")).to_be_hidden()
+            source = Path(desk.files.root) / self.p / "Basis.json"
+            content = json.dumps(dict(parts=[dict(name="Lager", shape="box", size=[80, 60, 7])]))
+            source.write_text(content)
+            await self.visit_admin_section(page, "partner")
+            await expect(page.locator("#studioFile")).to_have_value("Basis.json")
+            await expect(page.locator("#studioSizes")).to_contain_text("80 mm")
+            await self.visit_admin_section(page, "apps")
+            await page.select_option("#appPath", "Basis.json")
+            await page.click("#openModel")
+            await expect(page.locator("#studioSizes")).to_be_visible()
+            await expect(page.locator("#studioSizes")).to_contain_text("80 mm")
+            self.assertEqual(source.read_text(), content)
+
+            before = desk.initiative.config(self.p)
+            await self.visit_admin_section(page, "initiative")
+            await page.check("#initAgenda")
+            await expect(page.locator("#initSave")).to_be_disabled()
+            await page.click("#initTest")
+            await expect(page.locator("#initTestResult")).not_to_be_empty()
+            self.assertEqual(desk.initiative.config(self.p), before)
+
+            await self.visit_admin_section(page, "controlCenter")
+            await page.click("#workSetup > summary")
+            await page.fill("#wTitle", "Prüfbericht")
+            await page.fill("#wCriteria", "Farbe")
+            await expect(page.locator("#wSuggest")).to_be_disabled()
+            await expect(page.locator("#wPlanHint")).to_be_visible()
+            await page.fill("#wSteps", "Farbe prüfen")
+            await expect(page.locator("#wDry")).to_be_enabled()
+            await page.select_option("#wCap", "4")
+            await expect(page.locator("#wInfo")).to_contain_text("Nur Simulation")
+            await expect(page.locator("#wCreate")).to_be_disabled()
+            await page.click("#wDry")
+            await expect(page.locator("#wPreview")).to_contain_text("Farbe prüfen")
+            self.assertFalse(desk.board.state(self.p)["orders"])
+            await page.click("#manageOpen")
+            await page.click("#manageAdminLock")
+            await page.wait_for_function("() => !deviceAccess.active()")
+            await expect(page.locator("#studio")).to_be_hidden()
+            await expect(page.locator("#wPreview")).to_be_empty()
+            await expect(page.locator("#initTestResult")).to_be_empty()
+            await expect(page.locator("#wSteps")).to_have_value("Farbe prüfen")
+            await expect(page.locator("#wDry")).to_be_disabled()
+            await expect(page.locator("#initTest")).to_be_disabled()
+
     async def test_admin_assistance_marks_automation_separately(self):
         desk = self.front.desk
         desk.automation = desk.partner.enabled = desk.world.enabled = True

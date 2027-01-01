@@ -35,6 +35,8 @@ Auf B1 die Dienste wie oben anhalten, den Quellstand übernehmen, `docker image 
 
 ## Erste Probe
 
+Mit aktivem Adminzugang kannst du **Einmal testen** auch auf Projektstufe 0 wählen, wenn die lokale Eigeninitiative verfügbar ist. Die Probe speichert keine Entscheidung und startet keinen laufenden Dienst. Bereits gespeicherte Regeln, Gerätedaten und Zeitaufträge behalten ihre Grenzen. Für eine fortlaufende Simulation oder den Aktivbetrieb gelten die folgenden Schritte.
+
 1. Melde dich auf B1 an. Wähle ein Testprojekt außerhalb eines privaten Gesprächs. Prüfe unter **Arbeit → Autonomie** die Grenzen für Projekt, Eigeninitiative, Regeln, Kalender sowie Aufgaben und Entscheidungen. Für diese Probe genügt Stufe 2.
 2. Unter **Arbeit → Eigeninitiative → Freigaben und Verhalten** die **Simulation** beibehalten, **Termine und Fristen vorausschauen** auswählen und **Einmal testen** drücken. Dieser Test zeigt mögliche Vorschläge, ohne Einstellungen oder Entscheidungen zu speichern.
 3. Über **Freigabe prüfen** die Vorschau lesen und am Gerät mit dem lokalen Anmeldecode bestätigen. Die laufende Simulation schreibt unter **Entscheidungen und Rückmeldungen** mit, welche Aktion anstünde. Sie sendet keine Hinweise, spielt keinen Ton und ändert weder Termine noch Aufgaben. Freigegebene Nutzungs- und Speicherstatistiken können bereits in der Simulation entstehen.

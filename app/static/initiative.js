@@ -128,7 +128,9 @@ window.initiativeUI=({panel,sendAction,confirmAction,action,bind,options,block,r
     if(quiet&&!state.active)$("initStatus").textContent+=" · Erst nach erneuter Freigabe aufhebbar.";
     $("initQuiet").disabled=$("initPause").disabled=!state.active;
     $("initSave").disabled=cap<2||!state.available;
-    $("initTest").disabled=cap<1||!state.available;
+    $("initTest").disabled=(!s.deviceAdmin?.system&&cap<1)||!state.available||state.stopped;
+    if(s.deviceAdmin?.system&&state.available&&!state.stopped&&cap<2)
+      $("initSummary").textContent="Einmal testen zeigt Vorschläge ohne Speicherung. Für die laufende Eigeninitiative gelten die KI-Grenzen.";
     $("initAddGoal").disabled=$("initAddRoutine").disabled=!state.active;
     $("initLearn").disabled=!state.learning;
     $("initSim").value=q.simulate?"yes":"no";

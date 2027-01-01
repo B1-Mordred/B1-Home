@@ -99,9 +99,12 @@ class Engine:
     def allowed(self, p, cfg, manual=False):
         if not self.available() or self.private(p):
             return False
+        # Only the one-off preview is manual. Scheduled simulations need normal grants.
+        preview = manual and cfg["simulate"]
+        limit = self.d.policy.manual_limit if preview else self.d.policy.limit
         for key in config_tools(cfg):
             n = 1 if manual else cfg["cap"] if key in ("initiative", "rules") else 2
-            if self.d.policy.limit(p, key) < n:
+            if limit(p, key) < n:
                 return False
         if cfg["learn"] and not self.d.front.mind.learn:
             return False
