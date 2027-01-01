@@ -2,6 +2,33 @@
 #manageOpen{display:flex;align-items:center;gap:.55em;background:transparent;color:var(--a);font-size:var(--legend);padding:5px 10px}
 #manageOpen svg{fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round}
 #manageOpen[data-admin]{border-color:var(--a);background:#12343d}
+#account{position:relative}
+#account button{display:flex;align-items:center;gap:.55em;font-size:var(--legend)}
+#account svg{fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+#accountToggle{background:transparent;padding:5px 10px;min-height:33px}
+#accountToggle[data-admin]{border-color:var(--a);color:var(--a);background:#12343d}
+#accountToggle[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
+#accountPanel{
+  position:absolute;right:0;top:calc(100% + 10px);z-index:2;
+  width:min(340px,calc(100vw - 20px));max-height:calc(100dvh - var(--top) - 16px);overflow:auto;
+  padding:18px;border:1px solid #335064;border-radius:16px;background:#0b1c2b;box-shadow:0 16px 42px #0009;
+  color:var(--light);text-align:left;overflow-wrap:anywhere;line-height:1.4
+}
+#accountPanel strong{display:block;font-size:1.17rem;margin-top:3px}
+#accountPanel dl{margin:14px 0;padding:10px 0;border-block:1px solid #294457;font-size:.92rem}
+#accountPanel dl div{display:flex;gap:.65rem;justify-content:space-between;padding:4px 0}
+#accountPanel dt{color:var(--muted)}
+#accountPanel dd{margin:0;text-align:right;font-weight:550}
+#accountTime{font-variant-numeric:tabular-nums;color:var(--a)}
+#accountPanel button{width:100%;font-size:.96rem;min-height:42px;background:#112c3c}
+#accountPanel button+button{margin-top:7px}
+#accountPanel #accountLogout{background:transparent;color:#ffe0db}
+#accountLogoutHint{margin-top:9px;line-height:1.45}
+#account button:focus-visible{outline:2px solid var(--a);outline-offset:2px}
+@media(max-width:940px){
+  #topline:has(#account:not([hidden])){gap:9px;padding-inline:12px}
+  #topline:has(#account:not([hidden])) #clock{display:none}
+}
 #deviceAdmin .row{flex-wrap:wrap}
 #systemUnlock{margin-top:.7rem}
 #systemUnlock summary{cursor:pointer;color:var(--a)}
@@ -64,6 +91,8 @@
   #topline{gap:7px;padding-inline:9px}
   #topline #dockToggle{letter-spacing:.12em}
   #manageOpen{padding:6px;font-size:12px}
+  #accountToggle{padding:5px 7px}
+  #accountPanel{position:fixed;right:10px;top:var(--top)}
   #management{width:100%;height:100dvh;max-height:100dvh;border:0;border-radius:0}
   #management .manageBar{gap:6px;padding-block:11px}
   #management .manageBar:has(#manageAdminLock:not([hidden])){
@@ -77,6 +106,21 @@
   #manageInfo{margin-block:4px;font-size:.81rem}
   #manageResults{gap:8px}
   #manageResults button{padding:12px;gap:4px}
+}
+@media(max-width:590px){
+  #accountRole,#accountToggle svg:last-child{display:none}
+  #accountToggle{padding:6px}
+  #accountToggle[data-admin]::after{content:"Admin";font-size:11px;font-weight:600}
+  #topline:has(#account:not([hidden])){gap:6px;padding-inline:7px}
+}
+@media(max-width:480px){
+  #topline:has(#account:not([hidden])) #dockToggle{font-size:0;gap:0}
+  #topline:has(#account:not([hidden])) #dockToggle svg{display:block;width:24px;height:29px}
+}
+@media(max-width:375px){
+  #topline:has(#account:not([hidden])){gap:4px;padding-inline:4px}
+  #accountToggle[data-admin] svg{display:none}
+  #topline:has(#account:not([hidden])) #manageOpen{padding-inline:4px}
 }
 @media(max-width:430px){
   #topline #dockToggle svg{display:none}

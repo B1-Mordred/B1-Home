@@ -1,5 +1,15 @@
 # Verwaltung in JARVIS
 
+## Anmeldung prüfen und abmelden
+
+Öffne oben das **Personensymbol** oder **Administrator**. Auf kleinen Bildschirmen steht bei aktiver Verwaltung **Admin**. Das Menü zeigt die Berechtigung dieses Tabs und die verbleibende Zeit. Nach der Anmeldung mit persönlicher Admin-PIN siehst du den bestätigten Profilnamen. Beim gemeinsamen **B1-Anmeldecode** zeigt JARVIS die Anmeldeart. Die **Projektstufe der KI** gilt für JARVIS. Auch bei Projektstufe 0 kannst du als Administrator angemeldet sein.
+
+Mit **Adminzugang sperren** beendest du die zusätzlichen Rechte und bleibst im Browser angemeldet. Mit **Abmelden** beendest du die Sitzung und widerrufst auch die gespeicherten Bedienrechte dieses Browsers. **Einstellungen → Abmelden** bleibt verfügbar.
+
+## Einstellungen finden und übernehmen
+
+Speichere Änderungen im jeweiligen Bereich. Bei Projekt- und Werkzeugstufen öffnest du mit **Grenzen prüfen** die Vorschau und wählst **Bestätigen**. Audioauswahl und Vorlesen speichert der Browser direkt. Bei den automatischen Suchen unter **Wissen** zeigt **Bestätigt** an, dass JARVIS die Änderung gespeichert hat.
+
 Öffne nach der lokalen Anmeldung **Verwaltung** oben neben **Stimmen**. Du kannst direkt eine Karte wählen oder nach „Lagerort“, „WLED“, „Rechte“ oder „Lernmodus“ suchen. Ein passender vollständiger Kartentitel steht ganz oben. Die Eingabetaste öffnet den ersten verfügbaren Treffer. Mit Tab erreichst du alle Karten und mit Escape schließt du die Übersicht. Auf dem Telefon kannst du die Bereichsleiste seitlich verschieben. **Notstopp** bleibt erreichbar.
 
 Die Verwaltung zeigt zunächst das aktuelle Projekt. **Projekt** oben öffnet die Projektwahl und den Privatmodus. Prüfe vor dem Speichern die Reichweite auf der Karte. **Ganz B1** betrifft den gemeinsamen Betrieb, **Projekt** den ausgewählten Arbeitsbereich, **Person** ein Profil und **Gerät** einen bestimmten Zugang oder ein Gerät. Ein Projektwechsel löscht den Suchbegriff und die letzte Auswahl. Du musst kein Projekt wechseln, um die Verwaltung zu öffnen.

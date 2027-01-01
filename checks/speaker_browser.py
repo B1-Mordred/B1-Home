@@ -3,6 +3,7 @@
 import asyncio
 from contextlib import asynccontextmanager
 import os
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -79,6 +80,57 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
         await page.wait_for_selector(f'#desk[open][data-section="{section}"]')
         await expect(page.locator("#desk")).not_to_have_attribute("aria-busy", "true")
 
+    async def test_account_menu_admin_and_logout(self):
+        async with self.manual_admin() as (page, _):
+            toggle = page.locator("#accountToggle")
+            panel = page.locator("#accountPanel")
+            await expect(toggle).to_have_accessible_name("Benutzerkonto · Administrator")
+            await toggle.click()
+            await expect(page.locator("#accountName")).to_have_text("B1-Anmeldecode")
+            await expect(page.locator("#accountAccess")).to_have_text("Systemadministrator")
+            await expect(page.locator("#accountLevel")).to_have_text("0")
+            clock = page.locator("#accountTime")
+            await expect(clock).to_have_text(re.compile(r"^\d\d:\d\d:\d\d$"))
+            await expect(clock).not_to_have_text(await clock.inner_text())
+            await page.keyboard.press("Escape")
+            await expect(toggle).to_be_focused()
+            await expect(toggle).to_have_attribute("aria-expanded", "false")
+            await expect(panel).to_be_hidden()
+            await toggle.click()
+            await page.click("#manageOpen")
+            await expect(panel).to_be_hidden()
+            await page.click("#manageClose")
+            await toggle.click()
+            async with page.expect_response(lambda r: r.url.endswith("/api/logout") and r.ok):
+                await page.click("#accountLogout")
+            await expect(page.locator("#gate")).to_be_visible()
+            await expect(toggle).to_be_hidden()
+            await expect(panel).to_be_hidden()
+
+    async def test_account_mobile_personal_pin_then_lock(self):
+        async with self.manual_admin(pin=True, width=390) as (page, _):
+            await page.click("#deskClose")
+            await page.click("#accountToggle")
+            await expect(page.locator("#accountName")).to_have_text("Test")
+            await expect(page.locator("#accountAccess")).to_have_text("Administrator · Stufe 4")
+            await expect(page.locator("#accountTime")).to_have_text(re.compile(r"^00:1[45]:\d\d$"))
+            for width in (320, 390, 600, 768, 1024):
+                await page.set_viewport_size({"width": width, "height": 640})
+                for selector in ("#accountPanel", "#topline", "#allStop", "#accountToggle"):
+                    self.assertTrue(await page.locator(selector).evaluate("""e => {
+                      const r = e.getBoundingClientRect();
+                      return r.width > 0 && r.left >= 0 && r.right <= innerWidth + 1 &&
+                        e.scrollWidth <= e.clientWidth + 1;
+                    }"""), (selector, width))
+            await page.click("#accountLock")
+            await expect(page.locator("#accountToggle")).to_have_accessible_name("Benutzerkonto · Benutzer")
+            await expect(page.locator("#main")).to_be_visible()
+            await page.click("#accountToggle")
+            await expect(page.locator("#accountName")).to_have_text("Browserzugang")
+            await expect(page.locator("#accountTimeRow")).to_be_hidden()
+            await expect(page.locator("#accountLock")).to_be_hidden()
+            await expect(page.locator("#accountLogout")).to_be_visible()
+
     async def test_new_dialog_explains_personal_admin_end(self):
         async with self.manual_admin(pin=True, width=390) as (page, _):
             await page.click("#deskClose")
@@ -91,6 +143,8 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
             await expect(page.locator("#alerts")).to_contain_text("Verwaltung → Adminzugang")
             await expect(page.locator("#alerts")).to_be_visible()
             await expect(button).to_have_text("+ Neues Gespräch")
+            await expect(page.locator("#accountName")).to_have_text("Browserzugang")
+            await expect(page.locator("#accountTime")).to_be_empty()
             await page.click("#manageOpen")
             await expect(page.locator("#manageAdminLock")).to_be_hidden()
 

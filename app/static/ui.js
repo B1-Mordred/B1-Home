@@ -12,6 +12,66 @@ function viewState(node,text,state=""){
   node.textContent=text;
 }
 function error(e) { if(e.name!=="AbortError") $("alerts").textContent=e.message; }
+// A view of this tab's confirmed access. Never infer a role from the KI level.
+const userMenu=(()=>{
+  const root=$("account"),toggle=$("accountToggle"),panel=$("accountPanel");
+  let expires=0;
+  function close(focus=false){
+    if(panel.hidden)return;
+    panel.hidden=true;
+    toggle.setAttribute("aria-expanded","false");
+    if(focus)toggle.focus({preventScroll:true});
+  }
+  function clock(seconds){
+    if(expires&&Number.isInteger(seconds))expires=Math.min(expires,Date.now()+seconds*1000);
+    if(panel.hidden||!expires)return;
+    const remaining=Math.max(0,Math.ceil((expires-Date.now())/1000));
+    $("accountTime").textContent=[Math.floor(remaining/3600),Math.floor(remaining/60)%60,remaining%60]
+      .map(n=>String(n).padStart(2,"0")).join(":");
+  }
+  function access(seconds=0,personal=false,profileName=""){
+    const admin=seconds>0;
+    const role=admin?"Administrator":"Benutzer";
+    toggle.toggleAttribute("data-admin",admin);
+    toggle.setAttribute("aria-label","Benutzerkonto · "+role);
+    $("accountRole").textContent=role;
+    $("accountSource").textContent=personal?"Angemeldet als":"Angemeldet mit";
+    $("accountName").textContent=personal?(profileName||"Persönliche Admin-PIN"):
+      admin?"B1-Anmeldecode":"Browserzugang";
+    $("accountAccess").textContent=personal?"Administrator · Stufe 4":admin?"Systemadministrator":"Standardzugang";
+    if(document.activeElement===$("accountLock")&&!admin)toggle.focus();
+    $("accountLock").hidden=$("accountTimeRow").hidden=!admin;
+    expires=admin?Date.now()+seconds*1000:0;
+    $("accountTime").textContent="";
+    clock();
+  }
+  function level(value){
+    $("accountLevelRow").hidden=!Number.isInteger(value);
+    $("accountLevel").textContent=Number.isInteger(value)?String(value):"";
+  }
+  function session(ok){
+    close();
+    root.hidden=!ok;
+    level(null);
+    if(ok)access();
+  }
+  toggle.onclick=()=>{
+    if(!panel.hidden)return close();
+    if(!$("dockTools").hidden)$("dockToggle").click();
+    panel.hidden=false;
+    toggle.setAttribute("aria-expanded","true");
+    clock();
+  };
+  for(const event of ["pointerdown","focusin"])document.addEventListener(event,e=>{
+    if(!panel.hidden&&!root.contains(e.target))close();
+  });
+  document.addEventListener("keydown",e=>{
+    if(e.key==="Escape"&&!panel.hidden){e.preventDefault();close(true);}
+  });
+  window.addEventListener("pagehide",()=>close());
+  $("accountLock").onclick=()=>{close(true);deviceAccess.lock().catch(error);};
+  return {session,access,clock,level};
+})();
 // Per document only. Neither browser storage nor cookie resumption conveys
 // device administration. Background chat, speech and terminal requests never
 // receive the confirmation of the person using this tab.
@@ -37,6 +97,7 @@ const deviceAccess=(()=>{
     clearTimeout(timer);
     proof=project="";
     system=personal=false;
+    userMenu.access();
     $("deviceAdminPin").value=$("systemCode").value="";
     display();
     if(wasOpen){
@@ -67,11 +128,13 @@ const deviceAccess=(()=>{
     proof=grant.proof;
     system=grant.system===true;
     personal=grant.personal===true;
+    userMenu.access(grant.seconds,personal,grant.profileName);
     display();
     timer=setTimeout(()=>{clear(true);refresh();},grant.seconds*1000);
   }
   function status(state){
     if(proof&&(!state?.active||state.project!==project||!!state.system!==system||!!state.personal!==personal))clear(true,true);
+    else if(proof)userMenu.clock(state.seconds);
   }
   function scope(p){
     if(proof&&p!==project)clear(true);
@@ -203,6 +266,7 @@ function signed(ok,grant) {
   $("connectInfo").textContent=connectHint;
   audioReady=false;
   active=ok;
+  userMenu.session(ok);
   window.management?.session(ok);
   if(!ok){deviceAccess.clear();window.cinemaUI?.reset();window.deviceNoticeUI?.(null);}
   if(!ok){settingsProject=null;settingRequest++;window.dialogLearning?.reset();}
@@ -233,7 +297,14 @@ $("login").onsubmit=async e=>{
   catch(err){$("autherror").textContent=err.message;}
   finally {signingIn=false;$("connectBrowser").disabled=false;$("code").value="";}
 };
-$("logout").onclick=async()=>{stop();try{await api("logout",{});signed(false);}catch(e){error(e);}};
+$("logout").onclick=$("accountLogout").onclick=async()=>{
+  if(!active||$("logout").disabled)return;
+  $("logout").disabled=$("accountLogout").disabled=true;
+  stop();
+  try{await api("logout",{});signed(false);}
+  catch(e){error(e);}
+  finally{$("logout").disabled=$("accountLogout").disabled=false;}
+};
 $("reset").onclick=async()=>{
   const session=noteSession,login=deviceAccess.generation(),project=settingsProject;
   const personal=deviceAccess.personal();
@@ -919,6 +990,7 @@ $("notes").onsubmit=e=>{
   preview(data);
 };
 function tick(){
+  userMenu.clock();
   $("clock").textContent=new Date().toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"});
   if(!active||document.hidden||noteSync)return;
   // Never announce a cached entry. A second tab may have deleted or postponed it.
@@ -1249,6 +1321,7 @@ function showMode(info,fromStatus=false){
   settingsBase={project,private:privateMode,voiceMemory};
   settingsProject=info.private?null:info.project;
   deviceAccess.scope(settingsProject);
+  userMenu.level(info.private?null:info.level);
   $("work").disabled=!info.desk;
   window.consoleUI.scope(info);
   window.pinScope?.(info);

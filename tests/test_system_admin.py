@@ -23,6 +23,7 @@ class SystemAdmin(voices.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(reply.headers.get("Cache-Control"), "no-store")
         grant = (await reply.json())["deviceAdmin"]
         self.assertTrue(grant["system"])
+        self.assertNotIn("profileName", grant)
         self.assertLessEqual(grant["seconds"], 43200)
         self.proof = grant["proof"]
         self.sid = reply.cookies["b1home"].value

@@ -80,6 +80,19 @@ class DeviceAdmin(voices.Rig, unittest.IsolatedAsyncioTestCase):
         result = await self.client.post("/api/personal", headers=headers, json=dict(action="endDevices"))
         self.assertEqual(result.status, 200)
 
+    async def test_account_name_only_in_confirmed_personal_grant(self):
+        person, = self.h.vault.profiles(self.p)
+        grant = (await self.unlock())["deviceAdmin"]
+        self.assertEqual(grant["profileName"], person.name)
+        for proof in (self.proof, ""):
+            response = await self.api("status", proof=proof)
+            self.assertEqual(response.status, 200)
+            status = (await response.json())["deviceAdmin"]
+            self.assertEqual(status["active"], bool(proof))
+            self.assertNotIn("profileName", status)
+        await self.end_devices()
+        self.unchanged()
+
     async def test_stale_tab_lock_and_speech_activity_leave_current_device_tab_intact(self):
         await self.unlock()
         old = self.proof

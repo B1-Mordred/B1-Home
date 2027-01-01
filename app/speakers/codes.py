@@ -287,7 +287,13 @@ class Codes:
             if not only:
                 person = profile(self.h, p, ident)
             if devices:
+                # Only the tab completing the PIN check receives the display name.
+                # Do not load voice samples for a device-only login.
+                row = self.db.execute("SELECT name FROM profiles WHERE project=? AND id=?", (p, ident)).fetchone()
+                if not row:
+                    raise ValueError()
                 admin = device_admin.begin(self, p, owner, ident, self.binding(p, owner, devices=True), until)
+                admin["profileName"] = row[0]
             if not only:
                 holder["personalAccess"] = Access(ident, binding, self.offer(p, person)["revision"],
                                                   "typed/" + secrets.token_hex(16), until)
