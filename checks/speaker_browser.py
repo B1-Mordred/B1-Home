@@ -121,27 +121,51 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
         await page.fill("#demoResult", "25")
 
     async def test_table_lock_while_comparison_returns(self):
+        await self.check_table_lock("show")
+
+    async def test_table_lock_while_simulation_returns(self):
+        await self.check_table_lock("dry")
+
+    async def test_table_lock_with_failed_background_refresh(self):
+        await self.check_table_lock("show", fail_reload=True)
+
+    async def check_table_lock(self, verb, *, fail_reload=False):
         desk = self.front.desk
         async with self.manual_admin() as (page, _):
             await self.prepare_table(page)
             await page.click("#workSetup > summary")
             await page.fill("#wTitle", "Unabhängiger Entwurf")
-            ready, resume = asyncio.Event(), asyncio.Event()
+            await page.fill("#wCriteria", "Farbe")
+            await page.fill("#wSteps", "Farbe prüfen")
+            ready = asyncio.get_running_loop().create_future()
+            resume, refreshed = asyncio.Event(), asyncio.Event()
 
             async def delay(route):
                 request = route.request
-                if request.method == "POST" and request.post_data_json.get("verb") == "show":
+                if request.method == "POST" and request.post_data_json.get("verb") == verb:
                     response = await route.fetch()
-                    ready.set()
+                    ready.set_result(response)
                     await asyncio.wait_for(resume.wait(), timeout=12)
                     await route.fulfill(response=response)
+                elif request.method == "GET" and ready.done():
+                    if fail_reload:
+                        await route.fulfill(status=503, json={})
+                    else:
+                        await route.continue_()
+                    refreshed.set()
                 else:
                     await route.continue_()
 
             await page.route("**/api/desk", delay)
             try:
-                await page.click("#demoShow")
-                await asyncio.wait_for(ready.wait(), timeout=8)
+                await page.click("#demoShow" if verb == "show" else "#wDry")
+                response = await asyncio.wait_for(ready, timeout=8)
+                self.assertEqual(response.status, 200)
+                result = await response.json()
+                if verb == "show":
+                    self.assertEqual(result["steps"], ["Summe B1:B2"])
+                else:
+                    self.assertIn("Farbe prüfen", result["text"])
                 await page.click("#manageOpen")
                 await page.click("#manageAdminLock")
                 await page.wait_for_function("() => !deviceAccess.active()")
@@ -149,12 +173,18 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await expect(page.locator("#demoCells")).to_be_empty()
             finally:
                 resume.set()
+            await asyncio.wait_for(refreshed.wait(), timeout=8)
             await expect(page.locator("#desk")).not_to_have_attribute("aria-busy", "true")
-            await expect(page.locator('#deskMessage[role="alert"]')).to_contain_text("Lernfreigabe")
+            note = page.locator('#deskMessage[role="alert"]')
+            await expect(note).to_contain_text("Lernfreigabe")
+            if fail_reload:
+                await expect(note).to_contain_text("Aktualisierung fehlgeschlagen")
             await expect(page.locator("#demoSteps")).to_be_empty()
             await expect(page.locator("#demoResult")).to_have_value("")
             await expect(page.locator("#wTitle")).to_have_value("Unabhängiger Entwurf")
+            await expect(page.locator("#wPreview")).to_be_empty()
             self.assertFalse(desk.board.state(self.p)["lessons"])
+            self.assertFalse(desk.board.state(self.p)["orders"])
 
     async def check_table_template(self, *, pin):
         desk = self.front.desk

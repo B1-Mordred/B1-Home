@@ -14,9 +14,9 @@
     return card;
   };
   const time=t=>new Date(t*1000).toLocaleString("de-DE");
-  let clearHint=()=>{},sectionVersion=0,lessonHint=false;
+  let clearHint=()=>{},sectionVersion=0,lessonHint="";
   function info(s,error=false,control=null,loading=false){
-    lessonHint=error&&control===$("demoStart");
+    lessonHint=error&&control===$("demoStart")?s:"";
     clearHint();
     clearHint=()=>{};
     if(msg.parentElement!==panel)$("deskSwitch").after(msg);
@@ -156,6 +156,24 @@
   window.deskReset=()=>{
     if(panel.open){panel.close();reset();window.consoleUI.returnFromWork();}
   };
+  function revokeLesson(policyChanged=false){
+    const ended=board.revokeLesson(policyChanged);
+    if(!ended&&(!ctrl?.lesson||ctrl.lessonEnded))return false;
+    if(ctrl?.lesson){
+      ctrl.lessonEnded=true;
+      if($("confirm").open){
+        $("confirm").close("no");
+        $("preview").textContent=$("extraCode").value="";
+        $("stepUp").hidden=true;
+      }
+    }
+    if(panel.dataset.section==="controlCenter"){
+      // A late comparison, simulation or reload must not replace the newer notice.
+      if(ctrl)ctrl.superseded=true;
+      info("Lernfreigabe abgelaufen oder widerrufen. Bitte Vorlagen prüfen und Lernen neu starten.",true,$("demoStart"));
+    }
+    return true;
+  }
   window.deskScope=s=>{
     if(!s.desk||searches.some(o=>o.project&&o.project!==s.project))window.clearSearchOptions();
     if(!state)return;
@@ -170,7 +188,8 @@
     if(state.policy.epoch!==s.policyEpoch||state.policy.level!==s.level){
       policyStale=true;
       $("ownerCode").value="";
-      if(id==="control"&&!ctrl)run(reload);
+      if(state.policy.epoch!==s.policyEpoch&&revokeLesson(true))window.reloadDevicePanels();
+      else if(id==="control"&&!ctrl)run(reload);
     }
   };
   panel.onclose=()=>{if(!panel.open&&$("main").dataset.view==="work"){reset();window.consoleUI.returnFromWork();}};
@@ -219,8 +238,8 @@
   for(const id of ["toolApp","taskApp"])options(id,apps);
   const pending=new Set();
   async function sendAction(action,data={},current=()=>true){
-    const mark=epoch,signal=ctrl?.signal,proof=deviceAccess.forRequest("desk");
-    const isCurrent=()=>mark===epoch&&panel.open&&!signal?.aborted&&proof===deviceAccess.forRequest("desk");
+    const mark=epoch,owner=ctrl,signal=owner?.signal,proof=deviceAccess.forRequest("desk");
+    const isCurrent=()=>mark===epoch&&panel.open&&!signal?.aborted&&!owner?.lessonEnded&&proof===deviceAccess.forRequest("desk");
     const status=action==="equipment"&&data.verb==="status"||action==="location"&&data.verb==="read"||action==="world"&&["pulse","view"].includes(data.verb);
     // The server owns a single session lock. Let an in-flight read finish before
     // sending the original action once. Stops always bypass this wait.
@@ -232,6 +251,7 @@
         if(!isCurrent()||!current())throw new DOMException("Abbruch","AbortError");
       }
     }
+    if(owner?.lessonEnded)throw new DOMException("Abbruch","AbortError");
     const request=api("desk",{...data,action,project:state.project},signal).then(r=>r.json());
     const entry={request,status};
     pending.add(entry);
@@ -266,18 +286,23 @@
     token.lesson=["demoStart","demoShow","demoSave"].includes(trigger?.id);
     // A background reload after losing the admin role can race with the
     // lesson response. Keep its notice until the next action or navigation.
-    const retainNotice=token.refresh&&!trigger&&lessonHint;
+    const retainNotice=token.refresh&&!trigger&&!!lessonHint;
     token.savingPolicy=trigger===$("applyCaps")||trigger===$("panic");
     updateButtons();
     if(!retainNotice)info(token.refresh?"Aktualisiere Projekt …":"Wird verarbeitet …",false,null,true);
     try{
       const answer=await fn();
-      if(ctrl===token&&!token.superseded&&!retainNotice)info(answer||"");
+      if(ctrl===token&&!token.superseded){
+        if(!retainNotice)info(answer||"");
+        else if(lessonHint)msg.textContent=lessonHint;
+      }
     }catch(e){
       // Validation can open the section containing the field that needs correction.
       if(ctrl===token&&!token.superseded&&(token.feedbackSection===sectionVersion||
-          (e.field instanceof HTMLElement&&panel.contains(e.field)&&e.field.getClientRects().length)))
-        info(e.name==="AbortError"?"Abgebrochen":e.message,true,e.field||trigger);
+          (e.field instanceof HTMLElement&&panel.contains(e.field)&&e.field.getClientRects().length))){
+        if(retainNotice&&lessonHint)msg.textContent=lessonHint+" Aktualisierung fehlgeschlagen. Bitte Projekt neu laden.";
+        else info(e.name==="AbortError"?"Abgebrochen":e.message,true,e.field||trigger);
+      }
     }
     finally{
       if(ctrl===token){
@@ -320,7 +345,10 @@
     // twice would erase the success message and the new project limits.
     if(mark!==epoch||!panel.open||s.deviceAdmin?.active&&proof!==deviceAccess.forRequest("desk"))return;
     deviceReload=false;
-    if(state&&state.policy.epoch!==s.policy.epoch)$("ownerCode").value="";
+    if(state&&state.policy.epoch!==s.policy.epoch){
+      $("ownerCode").value="";
+      revokeLesson(true);
+    }
     state=s;policyStale=false;
     const worldReady=render(s,revisions);
     if(waitForStation===true)await worldReady;
@@ -472,11 +500,7 @@
       // Drop completed previews on lock, even if a different tab of the desk is open.
       // Keep the user's own task and milestone inputs.
       empty("wPreview","initTestResult");
-      const revoked=board.revokeLesson();
-      if((revoked||ctrl?.lesson)&&panel.dataset.section==="controlCenter"){
-        if(ctrl?.lesson||ctrl?.refresh)ctrl.superseded=true;
-        info("Lernfreigabe abgelaufen oder widerrufen. Bitte Vorlagen prüfen und Lernen neu starten.",true,$("demoStart"));
-      }
+      revokeLesson();
       // Drop controls now, even when another view or a modal is on top.
       // Sensitive administrative views must not survive expiry or a lock.
       // Keep unrelated editor drafts when only the device controls were open.

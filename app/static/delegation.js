@@ -385,8 +385,8 @@ window.boardUI=({panel,sendAction,confirmAction,action,bind,options,block,reload
     }
     for(const r of b.history)$("wJournal").append(element("p",stamp(r.stamp)+(r.job?" · #"+r.job:"")+" · "+r.detail));
   }
-  function revokeLesson(){
-    if(!adminLesson)return false;
+  function revokeLesson(policyChanged){
+    if($("demoActive").hidden||(!policyChanged&&!adminLesson))return false;
     endDemo();
     return true;
   }

@@ -184,6 +184,64 @@ class Browser(baseline.Browser):
                 await page.wait_for_function("() => $('desk').getAttribute('aria-busy') !== 'true'")
                 await ended("Lernfreigabe", restart=False)
                 self.assertFalse(await page.evaluate("deviceAccess.active()"))
+
+                # A regular user also loses the in-progress lesson on a policy
+                # change. Even a successful comparison can arrive after this.
+                async def regular_access():
+                    desk.set_policy(project, 2, dict.fromkeys(authority.TOOLS, 2))
+                    async with page.expect_response(
+                        lambda r: r.url.endswith("/api/desk") and r.request.method == "GET"
+                    ):
+                        await page.click("#boardReload")
+                    await page.wait_for_function("() => $('desk').getAttribute('aria-busy') !== 'true'")
+
+                await page.unroute("**/api/desk", revoke)
+                await regular_access()
+                self.assertFalse(await page.evaluate("deviceAccess.active()"))
+                await begin(19)
+                await page.fill("#demoResult", "29")
+                ready = asyncio.get_running_loop().create_future()
+                resume = asyncio.Event()
+
+                async def hold(route):
+                    if route.request.method == "POST" and route.request.post_data_json.get("verb") == "show":
+                        response = await route.fetch()
+                        ready.set_result(response)
+                        await asyncio.wait_for(resume.wait(), timeout=12)
+                        await route.fulfill(response=response)
+                    else:
+                        await route.continue_()
+
+                await page.route("**/api/desk", hold)
+                try:
+                    await page.click("#demoShow")
+                    result = await asyncio.wait_for(ready, timeout=8)
+                    self.assertEqual(result.status, 200)
+                    self.assertEqual((await result.json())["steps"], ["Summe B1:B2"])
+                    desk.set_policy(project, 2, dict(dict.fromkeys(authority.TOOLS, 2), office=1))
+                    await page.evaluate("refresh()")
+                    self.assertFalse(await page.is_visible("#demoActive"))
+                finally:
+                    resume.set()
+                await page.wait_for_function("() => $('desk').getAttribute('aria-busy') !== 'true'")
+                await ended("Lernfreigabe", restart=False)
+
+                # The regular confirmation dialog is also tied to that attempt.
+                await page.unroute("**/api/desk", hold)
+                await regular_access()
+                await begin(19)
+                await page.fill("#demoResult", "29")
+                await page.click("#demoShow")
+                await page.wait_for_selector('#demoSteps:has-text("Summe B1:B2")')
+                await page.fill("#demoName", "Noch nicht bestätigt")
+                await page.click("#demoSave")
+                await page.wait_for_selector('#preview:has-text("Zahlenreihe")')
+                desk.set_policy(project, 2, dict(dict.fromkeys(authority.TOOLS, 2), office=1))
+                await page.evaluate("refresh()")
+                await page.wait_for_selector("#confirm", state="hidden")
+                await page.wait_for_function("() => $('desk').getAttribute('aria-busy') !== 'true'")
+                self.assertEqual(await page.text_content("#preview"), "")
+                await ended("Lernfreigabe", restart=False)
                 await page.click('#deskNav [data-panel="sources"]')
                 self.assertNotIn("Lernfreigabe", await page.text_content("#deskMessage"))
                 self.assertEqual(len(desk.board.state(project)["lessons"]), 1)

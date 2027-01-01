@@ -402,7 +402,9 @@ class ManualAccess(voices.Rig, unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.api(**begin, proof="")).status, 422)
         with patch("app.device_admin.time") as clock:
             clock.monotonic.return_value = self.s["deviceAdmin"].setup[2]
-            self.assertEqual((await self.api(**show, proof="")).status, 422)
+            stale = await self.api(**show, proof="")
+            self.assertEqual(stale.status, 422)
+            self.assertEqual((await stale.json())["error"]["reason"], "lessonEnded")
             self.assertEqual(len((await self.request(**begin, proof=""))["cells"]), 2)
             self.assertFalse(self.s["demo55"]["steps"])
             self.assertIn("25", (await self.request(**show, proof=""))["text"])
@@ -418,7 +420,9 @@ class ManualAccess(voices.Rig, unittest.IsolatedAsyncioTestCase):
         show = dict(action="mission", verb="show", value=dict(instruction="Summe B1:B2", expected="25"))
         await self.request(**show)
         self.assertEqual(await self.change(""), 200)
-        self.assertEqual((await self.api(**show, proof="")).status, 422)
+        stale = await self.api(**show, proof="")
+        self.assertEqual(stale.status, 422)
+        self.assertEqual((await stale.json())["error"]["reason"], "lessonEnded")
         self.assertEqual(len((await self.request(**begin, proof=""))["cells"]), 2)
         self.assertFalse(self.s["demo55"]["steps"])
         self.assertIn("25", (await self.request(**show, proof=""))["text"])
