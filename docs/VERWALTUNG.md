@@ -1,13 +1,13 @@
 # Verwaltung in JARVIS
 
-Öffne nach der lokalen Anmeldung **Verwaltung** oben neben **Stimmen**. Du kannst direkt eine Karte wählen oder nach „Lagerort“, „WLED“, „Rechte“ oder „Lernmodus“ suchen. Eingabe öffnet den ersten verfügbaren Treffer. Mit Tab erreichst du alle Karten und mit Escape schließt du die Übersicht. Auf dem Telefon kannst du die Bereichsleiste seitlich verschieben. **Notstopp** bleibt erreichbar.
+Öffne nach der lokalen Anmeldung **Verwaltung** oben neben **Stimmen**. Du kannst direkt eine Karte wählen oder nach „Lagerort“, „WLED“, „Rechte“ oder „Lernmodus“ suchen. Ein passender vollständiger Kartentitel steht ganz oben. Die Eingabetaste öffnet den ersten verfügbaren Treffer. Mit Tab erreichst du alle Karten und mit Escape schließt du die Übersicht. Auf dem Telefon kannst du die Bereichsleiste seitlich verschieben. **Notstopp** bleibt erreichbar.
 
 Die Verwaltung zeigt zunächst das aktuelle Projekt. **Projekt** oben öffnet die Projektwahl und den Privatmodus. Prüfe vor dem Speichern die Reichweite auf der Karte. **Ganz B1** betrifft den gemeinsamen Betrieb, **Projekt** den ausgewählten Arbeitsbereich, **Person** ein Profil und **Gerät** einen bestimmten Zugang oder ein Gerät. Ein Projektwechsel löscht den Suchbegriff und die letzte Auswahl. Du musst kein Projekt wechseln, um die Verwaltung zu öffnen.
 
 **‹ Verwaltung** bringt dich von der Zielansicht zur Trefferliste zurück. Beim Schließen der Profilansicht kehrst du zur Verwaltung zurück, sofern der Kontext noch gilt. Bei einem Wechsel von Projekt, Anmeldung oder Berechtigungen prüft JARVIS den neuen Stand. Die Ansichten in der installierten Web-App und im Browser verwenden dieselben Bedienelemente. Ein reines Raumterminal bleibt ein gekoppeltes Endgerät. Seine Verwaltung erfolgt auf B1.
 
 **Gerät bedienen** findest du in **Nutzer und Rechte** und **Geräte und Räume**.
-Suche nach Gerätefreigabe, Bedienfreigabe, TV oder Fernseher. Die Suche nach
+Suche nach Gerätefreigabe, Bedienfreigabe, TV oder Fernseher. Die Karte führt zur Geräteauswahl für weitere Zugänge. Als Administrator kannst du hier auch **Als Admin zum Geräteverzeichnis** wählen und ein eingerichtetes Gerät öffnen. Dafür brauchst du keine zusätzliche Browserfreigabe. Die Suche nach
 „Projektstufe“ führt zu **Autonomie und Werkzeuge**. Gibt es im gewählten
 Bereich keinen Treffer, behält **In allen Bereichen suchen** den Suchtext.
 
@@ -59,6 +59,8 @@ Zur ersten Anmeldung am B1 dient der B1-Anmeldecode. Im bereits angemeldeten Bro
 Öffne in der **Werkstatt** die 3D-Vorschau eines geeigneten Projektmodells oder wähle es unter **Anwendungen**. Bei freigeschalteten Diensten kannst du auch auf Projektstufe 0 im **Kontrollzentrum** einen eigenen [Auftragsentwurf simulieren](JARVIS-5.5.md#erste-probe-ohne-hardware) und unter **Eigeninitiative** den [Einmaltest](JARVIS-5.0.md#erste-probe) nutzen. Zum Anlegen von Aufträgen und zum Aktivieren regelmäßiger Aktionen brauchst du die zugehörigen KI-Freigaben.
 
 ### Geräte als Admin
+
+**Projektstufe** zeigt die Grenze für die KI. In der Hausautomation siehst du die manuelle Bedienung und die wirksame Stufe der Automatik getrennt. Die ESP-Anzeige bezieht sich nur auf die Knoten. Das Geräteverzeichnis zeigt die im Projekt sichtbaren Funde.
 
 1. Melde dich auf deinem eigenen Gerät mit dem **B1-Anmeldecode** an. Prüfe unter **Verwaltung** die Anzeige **Systemadministrator · Sperren** und das ausgewählte Projekt.
 2. Unter **Gerät einrichten** findest du das Geräteverzeichnis. Beim [Shelly](SHELLY.md) wählst du **Einrichten**, vergibst Name und Raum und bestätigst **Kanäle einrichten**. Danach kannst du **Status lesen** oder eine Schaltung prüfen.

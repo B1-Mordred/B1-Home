@@ -592,6 +592,45 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
             finally:
                 await browser.close()
 
+    async def test_admin_search_exact_titles_and_device_focus(self):
+        desk = self.front.desk
+        desk.discovery.enabled = desk.adapters.enabled = True
+        desk.discovery.path = Path(self.temp.name) / "devices.json"
+        async with self.manual_admin(pin=True, width=390) as (page, _):
+            await page.click("#manageOpen")
+            query = page.locator("#manageSearch")
+            await query.fill("")
+            cards = page.locator("#manageResults [data-route]")
+            order = await cards.evaluate_all("els => els.map(e=>e.dataset.route)")
+            first = page.locator("#manageResults [data-route]:not([hidden])").first
+            for title, route in [
+                ("Aufträge", "tasks"), ("Werkstatt", "partner"), ("Persönlicher Code", "!personal"),
+                ("Persönliche Autonomie", "life"), ("  GERÄT   bedienen  ", "!manual")
+            ]:
+                await query.fill(title)
+                await expect(first).to_have_attribute("data-route", route)
+            await query.fill("")
+            self.assertEqual(await cards.evaluate_all("els => els.map(e=>e.dataset.route)"), order)
+            for title, purpose in [("Automatik erlauben", "auto"), ("Gerät bedienen", "manual")]:
+                if not await page.is_visible("#management"):
+                    await page.click("#manageOpen")
+                await query.fill(title)
+                await query.press("Enter")
+                field = page.locator("#accessDevice")
+                await expect(field).to_be_focused()
+                self.assertTrue(await field.evaluate("""e=>{
+                    const r=e.getBoundingClientRect();
+                    return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+                }"""))
+                await expect(page.locator("#accessPurpose")).to_have_value(purpose)
+                self.assertEqual(await page.is_visible("#accessDirectory"), purpose == "manual")
+                self.assertEqual(await page.is_visible("#accessAutoHint"), purpose == "auto")
+                self.assertEqual(await page.is_visible("#accessManualHint"), purpose == "manual")
+                await expect(page.locator("#accessState")).to_contain_text("Kein Gerät")
+                await expect(page.locator("#deviceAllow")).to_be_disabled()
+            await page.click("#accessDirectory")
+            await expect(page.locator("#discoverySearch")).to_be_focused()
+
     async def test_admin_directory_routes_and_draft_without_esp(self):
         import time
 

@@ -711,7 +711,9 @@
           <label id="accessPurposeLabel">Aufgabe
             <select id="accessPurpose"><option value="manual">Gerät bedienen</option><option value="auto">Automatik erlauben</option></select>
           </label>
-          <p>Persönliche Bedienung gilt unabhängig von KI-Werkzeugstufen. Geräte- und Projektgrenzen bleiben aktiv. Sauger und ESP-Ausgänge erfordern bei direkter Bedienung eine Bestätigung.</p>
+          <p id="accessManualHint">Persönliche Bedienung gilt unabhängig von KI-Werkzeugstufen. Geräte- und Projektgrenzen bleiben aktiv. Sauger und ESP-Ausgänge erfordern bei direkter Bedienung eine Bestätigung.</p>
+          <p id="accessAutoHint" hidden>Neue Automatikfreigaben benötigen Projektstufe 4. Werkzeuggrenzen und bestätigte Regeln gelten zusätzlich. Bestehende Freigaben kannst du widerrufen.</p>
+          <button type="button" id="accessDirectory" hidden>Als Admin zum Geräteverzeichnis</button>
           <div class="accessFields">
             <label>Gerät<select id="accessDevice"></select></label>
             <label>Zugang<select id="accessActor"></select></label>

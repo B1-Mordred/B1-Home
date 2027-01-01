@@ -388,7 +388,7 @@
   }
   function clearAccessList(){
     clearTimeout(accessTimer);
-    $("accessUnavailable").hidden=$("accessMedia").hidden=true;
+    $("accessUnavailable").hidden=$("accessMedia").hidden=$("accessDirectory").hidden=true;
     accessRevision++;
     $("accessPurpose").onchange=$("accessDuration").onchange=null;
     $("accessState").textContent="";
@@ -551,7 +551,7 @@
   $("deviceAdminPin").onkeydown=e=>{
     if(e.key==="Enter"){e.preventDefault();$("deviceAdminUnlock").click();}
   };
-  $("deviceAdminList").onclick=()=>{
+  $("accessDirectory").onclick=$("deviceAdminList").onclick=()=>{
     const directory=$("discoveryPanel");
     $("discoverySearch").focus({preventScroll:true});
     directory.scrollIntoView({block:"start"});
@@ -673,6 +673,7 @@
       const grant=device&&actor&&grantFor(device,actor);
       const message=device&&actor?status(device,actor,grant):profile&&(!selected||!selected.kinds.length)?
         "Gesperrt · Diesem Profil fehlt ein passendes Geräterecht. Stimmprofil prüfen.":
+        !data.devices.length?"Kein Gerät für eine neue Freigabe verfügbar. Einrichtung und Gerätestatus prüfen.":
         device&&$("accessActor").options.length===1?"Gesperrt · Kein passender Zugang. Zugriffsrechte oder Aufgabe prüfen.":
         "Gerät und Zugang auswählen. Eine Freigabe gilt nur für diese Zuordnung.";
       const unchanged=grant&&!grant.expires&&val("accessDuration")==="forever";
@@ -700,6 +701,10 @@
       note();
     };
     const choose=()=>{
+      $("accessManualHint").hidden=purpose.value!=="manual";
+      $("accessAutoHint").hidden=purpose.value!=="auto";
+      $("accessDirectory").hidden=!!(scope||media||profile)||purpose.value!=="manual"||
+        !state.deviceAdmin?.system||$("deviceAdminList").hidden;
       const device=data.devices.find(d=>d.key===val("accessDevice"));
       const actors=data.actors.filter(a=>device?.channels.includes(a.channel)&&a.kinds.includes(device.kind)&&
         (purpose.value==="auto")===automatic(a)&&(!profile||a===selected));
@@ -707,7 +712,7 @@
       $("accessActor").value=device?(scope?.key||(actors.includes(selected)?selected.key:"")):"";
       selectActor();
     };
-    options("accessDevice",[["","Gerät auswählen"],...data.devices.map(d=>[d.key,d.label])]);
+    options("accessDevice",[["",data.devices.length?"Gerät auswählen":"Noch kein steuerbares Gerät"],...data.devices.map(d=>[d.key,d.label])]);
     if(media?.id){
       const target=data.devices.find(d=>d.kind==="cinema"&&d.device===media.id);
       $("accessDevice").value=target?.key||"";

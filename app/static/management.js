@@ -75,7 +75,7 @@ window.management=(()=>{
     button.dataset.route=route;
     button.append(element("small",scope),element("strong",title),element("span",description),state);
     results.append(button);
-    return {button,g,route,state,index:normalize([title,description,scope,groups[g],aliases[route]||""].join(" "))};
+    return {button,g,route,state,title:normalize(title),index:normalize([title,description,scope,groups[g],aliases[route]||""].join(" "))};
   });
   function reason(route){
     if(!context)return "Status wird geladen";
@@ -102,8 +102,11 @@ window.management=(()=>{
     if(route==="@learning")return context.learning;
     if(route==="@autonomy")return "Projektstufe "+context.level;
     if(route==="!library")return context.privateMode?"Privatmodus aktiv":"Projekt · "+context.project;
-    if(context.admin?.system&&["nodes#deviceAdmin","nodes#deviceSetup","!manual"].includes(route))
-      return "Systemadministrator · direkt bedienen";
+    if(context.admin?.system){
+      if(route==="nodes#deviceAdmin")return "Systemadministrator · aktiv";
+      if(route==="nodes#deviceSetup")return "Gerät im Verzeichnis auswählen";
+      if(route==="!manual")return "Als Admin direkt bedienen oder weitere Zugänge freigeben";
+    }
     if(route==="nodes#deviceAdmin"||route==="nodes#deviceSetup"&&context.admin?.configured)
       return context.admin?.active?"Adminzugang aktiv":context.admin?.configured?"Persönlichen Code oder B1-Anmeldecode eingeben":"B1-Anmeldecode oder persönliches Profil wählen";
     if(route==="!manual"&&context.admin?.configured)return context.admin.active?"Adminzugang aktiv":"Als Admin direkt bedienen";
@@ -113,6 +116,7 @@ window.management=(()=>{
     if(route==="@web")return context.web;
     return "";
   }
+  let promoted;
   function render(){
     if(!box.open)return;
     const words=normalize(search.value).trim().split(/\s+/);
@@ -132,6 +136,14 @@ window.management=(()=>{
       button.setAttribute("aria-disabled",String(!!reason(route)));
       const message=status(route);
       if(state.textContent!==message)state.textContent=message;
+    }
+    // Keep visual order, Tab and Enter aligned. Return the previous exact hit to its slot.
+    const query=words.join(" ");
+    const exact=cards.find(c=>c.title===query&&!c.button.hidden);
+    if(exact!==promoted){
+      if(promoted)results.insertBefore(promoted.button,cards[cards.indexOf(promoted)+1]?.button||null);
+      if(exact)results.prepend(exact.button);
+      promoted=exact;
     }
     $("manageEmpty").hidden=!!count;
     $("manageElsewhere").hidden=!!count||!elsewhere;
@@ -223,6 +235,13 @@ window.management=(()=>{
     $("accessUnavailable").hidden=false;
     reveal("nodes",empty?"accessUnavailable":"deviceWithdrawal",mark);
   }
+  function accessPanel(mark,mode,profile=null,media=null){
+    const loaded=window.openDeviceAccess(mode,profile,media);
+    if(mode&&!$("controlAccess").hidden)reveal("nodes","accessDevice",mark);
+    else if(!$("deviceCode").closest("[hidden]"))reveal("nodes","deviceCode",mark);
+    else reveal("nodes","deviceSetup",mark);
+    return loaded;
+  }
   function visit(route,button){
     if(!active||!box.open)return;
     const blocked=reason(route);
@@ -277,8 +296,8 @@ window.management=(()=>{
         return;
       }
       if(access&&$("deviceSetup").hidden)return withdrawal(mark);
+      if(id==="deviceSetup")return accessPanel(mark,access?route.slice(1):"");
       if(id)reveal(section,id,mark);
-      if(id==="deviceSetup")return window.openDeviceAccess(access?route.slice(1):"");
     });
   }
   $("dockInventory").onclick=()=>{if(active&&!$("work").disabled)window.goWorkspace("inventory");};
@@ -324,8 +343,7 @@ window.management=(()=>{
     window.goWorkspace("nodes",false,p=>{
       if(mark!==ticket||p!==project||p!==settingsProject)return;
       if($("deviceSetup").hidden)return withdrawal(mark);
-      reveal("nodes","deviceSetup",mark);
-      return window.openDeviceAccess("manual",id);
+      return accessPanel(mark,"manual",id);
     });
   }
   function media(project,id=""){
@@ -338,8 +356,7 @@ window.management=(()=>{
     window.goWorkspace("nodes",false,p=>{
       if(mark!==ticket||project!==p||p!==settingsProject)return;
       if($("deviceSetup").hidden)return withdrawal(mark);
-      reveal("nodes","deviceSetup",mark);
-      return window.openDeviceAccess("manual",null,{id});
+      return accessPanel(mark,"manual",null,{id});
     });
     return true;
   }
