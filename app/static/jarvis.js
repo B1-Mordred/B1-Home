@@ -1,6 +1,6 @@
 
 "use strict";
-window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,block,download,reload,val,empty,show,run,openModel})=>{
+window.jarvisUI=({draftField,panel,levels,sendAction,confirmAction,action,bind,options,block,download,reload,val,empty,show,run,openModel})=>{
   const labels={task:"Aufgabe",event:"Termin",decision:"Entscheidung",draft:"E-Mail-Entwurf",inbox:"Posteingang"};
   const names={eyePage:"PDF-Seite",eyeFrame:"Bildvorschau",eyeSee:"Bildanalyse",eyeGuide:"Bildhinweis",eyeWatch:"Bildschirmfreigabe",
     eyeSample:"Zustandsprüfung",eyePad:"Testdesktop",eyeSteps:"Visueller Prüflauf",eyeFind:"Bildersuche",eyeOpen:"Bild öffnen",
@@ -56,11 +56,10 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     }
     return out.text;
   }
-  let officeLoaded=false;
+  const officeBody=draftField("officeBody"),officeTitle=draftField("officeTitle");
   const flow=window.flowUI({ask,apply,bind,options,action,block,empty,val,show,run,reload,
-    officeSource(text){$("officeBody").value=text;officeLoaded=true;}
+    officeSource:officeBody.transfer
   });
-  $("officeBody").addEventListener("input",()=>{if(!val("officeBody"))officeLoaded=false;});
   const saveDownload=out=>download(out.filename,Uint8Array.from(atob(out.data),c=>c.charCodeAt(0)));
   const pro=window.companionUI({ask,apply,bind,options,action,block,empty,val,time,fieldTime,focusEdit,reload});
   const syncType=()=>{
@@ -371,7 +370,7 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
   function drafts(){
     const source=!sourceLoaded&&val("newSource")!==savedGit?val("newSource"):"";
     const title=val("officeTitle")!==savedOfficeTitle?val("officeTitle"):"";
-    const body=!officeLoaded&&val("officeBody")!==savedOffice?val("officeBody"):"";
+    const body=!officeBody.loaded()&&val("officeBody")!==savedOffice?val("officeBody"):"";
     const office=title||body;
     if(!source&&!office)return null;
     return {source,office:office?{title,body,
@@ -387,7 +386,7 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     }
   }
   function loaded(){
-    return sourceLoaded||officeLoaded||!!$("appOutput").textContent||!!$("dynamicText").textContent||
+    return sourceLoaded||officeBody.imported()||!!$("appOutput").textContent||!!$("dynamicText").textContent||
       !!$("pageFields").childElementCount||!!$("pageLinks").childElementCount;
   }
   function invalidateSource(){
@@ -524,7 +523,8 @@ window.jarvisUI=({panel,levels,sendAction,confirmAction,action,bind,options,bloc
     empty("cardReceipt");
     cardVersion++;
     empty("entryLinks");$("compareCard").hidden=true;
-    invalidateSource();sourceText=savedOffice=savedOfficeTitle="";savedGit=null;sourceLoaded=officeLoaded=false;
+    invalidateSource();sourceText=savedOffice=savedOfficeTitle="";savedGit=null;sourceLoaded=false;
+    officeTitle.reset();officeBody.reset();
     $("newSource").value=$("pullPath").value="";
     empty("dynamicText");
     cardDirty=false;

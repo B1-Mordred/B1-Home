@@ -112,7 +112,16 @@
     };
   }
   $("deskOverview").onclick=()=>{show("overview");$("deskTitle").focus({preventScroll:true});};
+  function dismissConfirmation(){
+    if(!deskConfirmation)return;
+    const box=$("confirm");
+    deskConfirmation=null;
+    if(box.open)box.close("no");
+    $("preview").textContent=$("extraCode").value="";
+    $("stepUp").hidden=true;
+  }
   function reset(){
+    dismissConfirmation();
     $("deviceAdminPin").value=$("systemCode").value="";
     $("systemUnlock").open=false;
     $("deviceAdminState").textContent="";
@@ -161,11 +170,7 @@
     if(!ended&&(!ctrl?.lesson||ctrl.lessonEnded))return false;
     if(ctrl?.lesson){
       ctrl.lessonEnded=true;
-      if($("confirm").open){
-        $("confirm").close("no");
-        $("preview").textContent=$("extraCode").value="";
-        $("stepUp").hidden=true;
-      }
+      dismissConfirmation();
     }
     if(panel.dataset.section==="controlCenter"){
       // A late comparison, simulation or reload must not replace the newer notice.
@@ -174,27 +179,31 @@
     }
     return true;
   }
+  // A manual reload and the periodic status request can observe a change
+  // in either order. Check the old fields before adopting the new epoch.
+  function recheckDrafts(){
+    if(!original&&!editorDirty()&&!val("screenText")&&!val("newSource")&&!extra.loaded()&&
+        !val("officeBody")&&!val("officeTitle")&&!board.hasText()&&!ctrl?.suggest&&
+        $("desktopImage").hidden&&$("dynamicImage").hidden)return false;
+    leaveAdminView(false,true);
+    return true;
+  }
   window.deskScope=s=>{
     if(!s.desk||searches.some(o=>o.project&&o.project!==s.project))window.clearSearchOptions();
     if(!state)return;
+    if(!s.desk||state.project!==s.project){window.deskReset();return;}
+    const changed=state.policy.epoch!==s.policyEpoch;
+    if(changed&&recheckDrafts())return;
     const id=panel.dataset.section;
-    const loaded=original||editorDirty()||val("screenText")||val("newSource")||val("officeBody")||
-      !$("desktopImage").hidden||!$("dynamicImage").hidden;
     const scoped=["nodes","world","life","inventory","assistance","locations","rooms","personal",
       "partner","overview","dimensions","apps","flows"].includes(id);
-    const revoked=(loaded||scoped)&&state.policy.epoch!==s.policyEpoch||
-      ["dimensions","partner"].includes(id)&&!s.partner&&!s.deviceAdmin?.system;
-    if(!s.desk||state.project!==s.project){window.deskReset();return;}
-    if(revoked){
-      if(state.policy.epoch!==s.policyEpoch&&(extra.drafts()?.office||board.ownText()))
-        leaveAdminView(false,true);
-      else window.deskReset();
-      return;
+    if(changed&&scoped||["dimensions","partner"].includes(id)&&!s.partner&&!s.deviceAdmin?.system){
+      window.deskReset();return;
     }
-    if(state.policy.epoch!==s.policyEpoch||state.policy.level!==s.level){
+    if(changed||state.policy.level!==s.level){
       policyStale=true;
       $("ownerCode").value="";
-      if(state.policy.epoch!==s.policyEpoch&&revokeLesson(true))window.reloadDevicePanels();
+      if(changed&&revokeLesson(true))window.reloadDevicePanels();
       else if(id==="control"&&!ctrl)run(reload);
     }
   };
@@ -289,6 +298,7 @@
     const token=new AbortController();ctrl=token;
     token.feedbackSection=sectionVersion;
     token.refresh=fn===reload;
+    token.suggest=trigger===$("wSuggest");
     token.lesson=["demoStart","demoShow","demoSave"].includes(trigger?.id);
     // A background reload after losing the admin role can race with the
     // lesson response. Keep its notice until the next action or navigation.
@@ -351,7 +361,11 @@
     // twice would erase the success message and the new project limits.
     if(mark!==epoch||!panel.open||s.deviceAdmin?.active&&proof!==deviceAccess.forRequest("desk"))return;
     deviceReload=false;
-    if(state&&state.policy.epoch!==s.policy.epoch){
+    if(state&&!state.initiative.stopped&&s.initiative.stopped){
+      reset();
+      show("initiative");
+    }else if(state&&state.policy.epoch!==s.policy.epoch){
+      if(recheckDrafts())return;
       $("ownerCode").value="";
       revokeLesson(true);
     }
@@ -477,10 +491,6 @@
     const selection=fromStatus&&panel.dataset.section==="partner"&&partner.savingNote();
     const login=deviceAccess.generation();
     if((!draft&&!caps&&!applications&&!selection&&!order)||!active||project!==settingsProject){window.deskReset();return;}
-    if(ctrl&&$("confirm").open){
-      $("confirm").close("no");
-      $("preview").textContent=$("extraCode").value="";
-    }
     reset();
     show("overview");
     run(async()=>{
@@ -493,6 +503,12 @@
         for(const [id,value] of order)$(id).value=value;
         $("workSetup").open=true;
       }
+      function showRevocation(){
+        show("controlCenter");
+        $("workLearn").open=true;
+        ctrl.superseded=true;
+        info("Lernfreigabe widerrufen. Bitte Lernen neu starten. Dein eigener Entwurf bleibt in diesem Tab.",true,$("demoStart"));
+      }
       if(policyChange||state.policy.epoch!==policy){
         // Recreate only unsaved text from empty local fields. Never restore
         // old tool limits, selected files, links, passwords or confirmations.
@@ -502,13 +518,8 @@
           extra.restoreDrafts({office});
           $("officeBody").closest("details").open=true;
         }
+        if(lesson)return showRevocation();
         show(inBoard||!office?"controlCenter":"apps");
-        if(lesson){
-          $("workLearn").open=true;
-          ctrl.superseded=true;
-          info("Lernfreigabe widerrufen. Bitte Lernen neu starten. Dein eigener Entwurf bleibt in diesem Tab.",true,$("demoStart"));
-          return;
-        }
         return "Rechte geändert. Dein ungespeicherter Entwurf bleibt in diesem Tab.";
       }
       if(caps){capDraft=caps;renderControl(state);}
@@ -518,6 +529,7 @@
         editorSize();
       }
       if(applications)extra.restoreDrafts(applications);
+      if(lesson&&order)return showRevocation();
       if(selection){
         if(!state.deviceAdmin?.active&&state.partner?.available&&!state.policy.stopped&&
             Math.min(state.policy.level,state.policy.tools.partner??0,state.policy.tools.memory??0)>=1&&
@@ -539,7 +551,7 @@
       // Drop controls now, even when another view or a modal is on top.
       // Sensitive administrative views must not survive expiry or a lock.
       // Keep unrelated editor drafts when only the device controls were open.
-      const loaded=original||savedEditor.body||extra.loaded()||val("screenText")||$("programResult").textContent||
+      const loaded=original||savedEditor.body||extra.loaded()||board.imported()||ctrl?.suggest||val("screenText")||$("programResult").textContent||
         $("publicReport").textContent||!$("dynamicImage").hidden||!$("desktopImage").hidden;
       if(loaded||["inventory","assistance","locations","world","life","partner","dimensions",
           "personal","apps","flows","rooms","tools","scripts","investigate"].includes(panel.dataset.section)){
@@ -850,13 +862,19 @@
     if(!$("controlAccess").hidden&&scope===accessScope)await deviceList();
     return answer.text;
   });
+  let deskConfirmation=null;
   function confirmAction(preview){
-    const box=$("confirm");
+    const box=$("confirm"),request={};
+    deskConfirmation=request;
     $("confirmTitle").textContent="Aktion freigeben?";
     $("preview").textContent=preview;
-    return new Promise(resolve=>{
+    return new Promise((resolve,reject)=>{
       box.onclose=()=>{
         box.onclose=null;
+        if(deskConfirmation!==request){
+          reject(new DOMException("Abbruch","AbortError"));return;
+        }
+        deskConfirmation=null;
         $("preview").textContent="";
         resolve(box.returnValue==="yes");
       };
@@ -987,10 +1005,40 @@
       return hint||warning;
     });
   };
-  const board=window.boardUI({panel,sendAction,confirmAction,action,bind,options,block,reload,val,empty,show,levels});
+  // Undo can restore text that was removed before the permissions changed.
+  // Remember only whether a deleted value was imported, never its contents.
+  function draftField(id){
+    let input=$(id),loaded=false,empty=true;
+    const deleted=[];
+    function changed({inputType}){
+      if(!input.value){
+        if(!empty&&inputType!=="historyUndo"&&(loaded||deleted.length))deleted.push(loaded);
+        loaded=false;
+      }else if(empty&&inputType==="historyUndo")loaded=!!deleted.pop();
+      empty=!input.value;
+    }
+    input.addEventListener("input",changed);
+    return {
+      transfer(value){
+        input.value=value;
+        loaded=!!value;empty=!value;deleted.length=0;
+      },
+      reset(){
+        // Setting an already empty value does not clear Chromium's undo stack.
+        const fresh=input.cloneNode(false);
+        fresh.value="";
+        fresh.addEventListener("input",changed);
+        input.replaceWith(fresh);
+        input=fresh;loaded=false;empty=true;deleted.length=0;
+      },
+      loaded:()=>loaded,
+      imported:()=>loaded||deleted.length>0,
+    };
+  }
+  const board=window.boardUI({draftField,panel,sendAction,confirmAction,action,bind,options,block,reload,val,empty,show,levels});
   const initiative=window.initiativeUI({panel,sendAction,confirmAction,action,bind,options,block,reload,val,empty,show});
   const rooms=window.roomsUI({panel,levels,options,val,confirmAction,project:()=>state?.project});
-  const extra=window.jarvisUI({panel,levels,sendAction,confirmAction,action,bind,options,block,download,reload,val,empty,show,run,
+  const extra=window.jarvisUI({draftField,panel,levels,sendAction,confirmAction,action,bind,options,block,download,reload,val,empty,show,run,
     openModel:path=>{
       if(!state||!studio.accepts(state,path))return false;
       show("partner",path);return true;

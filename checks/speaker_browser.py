@@ -438,32 +438,158 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
             await expect(page.locator("#productName")).to_have_value("")
             self.assertFalse(await page.evaluate("deviceAccess.active()"))
 
-    async def test_policy_change_drops_transferred_office_text(self):
+    async def transfer_desktop(self, page):
         from app import visioncheck
 
         async def desktop(job):
             return dict(image=visioncheck.tile((10,20,30)), texts=dict(editor=job["editor"], notes="Notiz"))
 
-        desk = self.front.desk
+        await self.open_office(page)
+        await page.fill("#officeBody", "")
+        await page.click("#desktopPanel > summary")
+        await page.select_option("#appPath", "Farbe.txt")
         with patch("app.flows.worker", side_effect=desktop):
-            async with self.manual_admin(level=2, change="office") as (page, _):
-                await self.open_office(page)
-                await page.fill("#officeBody", "")
-                await page.click("#desktopPanel > summary")
-                await page.select_option("#appPath", "Farbe.txt")
-                await page.click("#startDesktop")
-                await page.wait_for_selector("#desktopImage:not([hidden])")
-                await page.click("#editorToDoc")
-                await expect(page.locator("#officeBody")).to_have_value("Späte Antwort")
-                await page.press("#officeBody", "End")
-                await page.press("#officeBody", "x")
-                await expect(page.locator("#officeBody")).to_have_value("Späte Antwortx")
-                desk.set_policy(self.p, 2, dict(desk.policy.view(self.p)["tools"], office=1))
-                await page.evaluate("refresh()")
-                await expect(page.locator("#deskMessage")).to_contain_text("Entwurf bleibt")
-                await expect(page.locator("#officeTitle")).to_have_value("Eigener Titel")
-                await expect(page.locator("#officeBody")).to_have_value("")
-                await expect(page.locator("#desktopImage")).to_be_hidden()
+            await page.click("#startDesktop")
+            await page.wait_for_selector("#desktopImage:not([hidden])")
+        await page.click("#editorToDoc")
+        await expect(page.locator("#officeBody")).to_have_value("Späte Antwort")
+
+    def change_office(self, level):
+        desk = self.front.desk
+        desk.set_policy(self.p, level, dict(desk.policy.view(self.p)["tools"], office=1))
+
+    async def test_policy_change_drops_transferred_office_text(self):
+        async with self.manual_admin(level=2, change="office") as (page, _):
+            await self.transfer_desktop(page)
+            await page.press("#officeBody", "End")
+            await page.press("#officeBody", "x")
+            await expect(page.locator("#officeBody")).to_have_value("Späte Antwortx")
+            self.change_office(2)
+            await page.evaluate("refresh()")
+            await expect(page.locator("#deskMessage")).to_contain_text("Entwurf bleibt")
+            await expect(page.locator("#officeTitle")).to_have_value("Eigener Titel")
+            await expect(page.locator("#officeBody")).to_have_value("")
+            await expect(page.locator("#desktopImage")).to_be_hidden()
+
+    async def test_reload_checks_origin_before_adopting_new_permissions(self):
+        async with self.manual_admin(level=4, change="office") as (page, _):
+            await ordinary_browser(page)
+            await self.transfer_desktop(page)
+            await page.press("#officeBody", "Control+a")
+            await page.press("#officeBody", "Backspace")
+            await page.press("#officeBody", "Control+z")
+            await expect(page.locator("#officeBody")).to_have_value("Späte Antwort")
+
+            async def change(route):
+                self.assertEqual(route.request.method, "GET")
+                self.change_office(4)
+                await route.fallback()
+
+            await page.route("**/api/desk", change, times=1)
+            await page.click("#deskReload")
+            await expect(page.locator("#deskMessage")).to_contain_text("Entwurf bleibt")
+            await expect(page.locator("#officeTitle")).to_have_value("Eigener Titel")
+            await expect(page.locator("#officeBody")).to_have_value("")
+            await expect(page.locator("#desktopImage")).to_be_hidden()
+
+    async def test_recheck_resets_undo_history_but_restores_local_revision(self):
+        desk = self.front.desk
+        async with self.manual_admin(level=4, change="office") as (page, _):
+            await ordinary_browser(page)
+            await self.transfer_desktop(page)
+            await page.press("#officeBody", "Control+a")
+            await page.press("#officeBody", "Backspace")
+            await expect(page.locator("#officeBody")).to_have_value("")
+            await self.visit_admin_section(page, "controlCenter")
+            await page.click("#workSetup > summary")
+            await page.fill("#wTitle", "Lokaler Auftrag")
+            proposal = AsyncMock(return_value=[dict(question="Schritt")])
+            with patch.object(desk.plan, "decompose", proposal):
+                await page.click("#wSuggest")
+                await expect(page.locator("#wSteps")).to_have_value("Schritt")
+            await page.press("#wSteps", "Control+a")
+            await page.press("#wSteps", "Backspace")
+            await page.fill("#wSteps", "Eigene Fassung")
+            await page.press("#wSteps", "Control+a")
+            await page.keyboard.type("Ersatz")
+            await page.keyboard.press("Control+z")
+            await expect(page.locator("#wSteps")).to_have_value("Eigene Fassung")
+            self.change_office(4)
+            await page.evaluate("refresh()")
+            await expect(page.locator("#deskMessage")).to_contain_text("Entwurf bleibt")
+            await expect(page.locator("#wSteps")).to_have_value("Eigene Fassung")
+            await self.visit_admin_section(page, "apps")
+            await page.press("#officeBody", "Control+z")
+            await expect(page.locator("#officeBody")).to_have_value("")
+            self.assertFalse(desk.board.state(self.p)["orders"])
+
+    async def test_change_dismisses_template_preview_with_loaded_document(self):
+        async with self.manual_admin(level=4, change="office") as (page, _):
+            await ordinary_browser(page)
+            await self.prepare_table(page)
+            await self.transfer_desktop(page)
+            await page.fill("#officeTitle", "")
+            await self.visit_admin_section(page, "controlCenter")
+            await page.click("#demoShow")
+            await expect(page.locator("#demoSteps")).not_to_be_empty()
+            await page.fill("#demoName", "Rechenprobe")
+            await page.click("#demoSave")
+            await expect(page.locator("#confirm")).to_be_visible()
+            self.change_office(4)
+            await page.evaluate("refresh()")
+            await expect(page.locator("#confirm")).to_be_hidden()
+            await expect(page.locator("#preview")).to_be_empty()
+            await expect(page.locator("#demoCells")).to_be_empty()
+            await expect(page.locator("#officeBody")).to_have_value("")
+            self.assertFalse(self.front.desk.board.state(self.p)["lessons"])
+
+    async def test_lock_with_loaded_office_reports_end_of_lesson(self):
+        async with self.manual_admin(level=4) as (page, _):
+            await self.prepare_table(page)
+            await self.transfer_desktop(page)
+            await self.visit_admin_section(page, "controlCenter")
+            await page.click("#workSetup > summary")
+            await page.fill("#wTitle", "Lokaler Auftrag")
+            await page.evaluate("deviceAccess.lock()")
+            await expect(page.locator("#deskMessage")).to_contain_text("Lernfreigabe")
+            await expect(page.locator("#wTitle")).to_have_value("Lokaler Auftrag")
+            await expect(page.locator("#demoCells")).to_be_empty()
+            await expect(page.locator("#officeBody")).to_have_value("")
+
+    async def test_policy_change_removes_imports_but_keeps_typed_criteria(self):
+        desk = self.front.desk
+        async with self.manual_admin(level=4, change="office") as (page, _):
+            await ordinary_browser(page)
+            desk.board.draft(self.p, "Übernommener Auftrag")
+            await self.visit_admin_section(page, "controlCenter")
+            await page.click("#useDraft")
+            await expect(page.locator("#wTitle")).to_have_value("Übernommener Auftrag")
+            await page.fill("#wCriteria", "Farbe")
+            proposal = AsyncMock(return_value=[dict(question="Schritt")])
+            with patch.object(desk.plan, "decompose", proposal):
+                await page.click("#wSuggest")
+                await expect(page.locator("#wSteps")).to_have_value("Schritt")
+            self.change_office(4)
+            await page.evaluate("refresh()")
+            await expect(page.locator("#deskMessage")).to_contain_text("Entwurf bleibt")
+            await expect(page.locator("#wTitle")).to_have_value("")
+            await expect(page.locator("#wSteps")).to_have_value("")
+            await expect(page.locator("#wCriteria")).to_have_value("Farbe")
+            self.assertFalse(desk.board.state(self.p)["orders"])
+
+    async def test_local_stop_also_clears_unsubmitted_forms(self):
+        async with self.manual_admin(level=4, change="stop") as (page, _):
+            await ordinary_browser(page)
+            await self.open_office(page)
+            await self.visit_admin_section(page, "controlCenter")
+            await page.click("#workSetup > summary")
+            await page.fill("#wTitle", "Lokaler Auftrag")
+            await page.click("#allStop")
+            await expect(page.locator("#allStop")).to_contain_text("Stopp aktiv")
+            await expect(page.locator("#initMode")).to_contain_text("Notstopp")
+            await expect(page.locator("#wTitle")).to_have_value("")
+            await expect(page.locator("#officeTitle")).to_have_value("")
+            await expect(page.locator("#officeBody")).to_have_value("")
 
     async def test_emergency_clears_own_office_text(self):
         desk = self.front.desk
