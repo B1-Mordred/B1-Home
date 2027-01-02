@@ -18,13 +18,29 @@ BEACONS = Path("/beacons/wifi.json")
 ID = "[a-zA-Z0-9]{6,40}"
 
 
-def config(path=CONFIG):
+def read_config(path):
     if not path.exists():
         return {}
     if path.is_symlink() or path.stat().st_mode & 0o077:
         raise ValueError("Gerätekonfiguration nur für den Eigentümer lesbar halten.")
     with path.open("rb") as f:
         return c.fields(decode(f.read(131073), 131072), ("devices", "zigbee", "cloud"))
+
+
+def config(path=CONFIG, local=Path("/znp")):
+    cfg = read_config(path)
+    if os.getenv("B1_ZNP_LOCAL") == "true":
+        from ..nodes.znp import HOST, BASE, devices
+        if "zigbee" in cfg or any(r["via"] == "zigbee" for r in cfg.get("devices", [])):
+            raise ValueError("Bereits ein anderer Zigbee-Broker eingerichtet")
+        account = local / "account.json"
+        if account.is_symlink() or account.stat().st_mode & 0o077:
+            raise ValueError()
+        cfg["zigbee"] = decode(account.read_bytes(), 1024)
+        if any(cfg["zigbee"][k] != v for k, v in dict(host=HOST, base=BASE, user="jarvis").items()):
+            raise ValueError()
+        cfg["devices"] = cfg.get("devices", []) + devices(local / "devices.json")
+    return cfg
 
 
 def validate(row):

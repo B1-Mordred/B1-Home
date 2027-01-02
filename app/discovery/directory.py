@@ -52,6 +52,7 @@ TYPES = {
     "wled": ("WLED", "Unter Licht zuordnen", ("wled",)),
 }
 METHODS = {
+    "mDNS · ZNP": {"esp"},
     "mDNS · IR Mate": {"esp"},
     "mDNS": {"esp", "media", "terminal", "mic", "unknown", *profiles.GROUPS},
     "SSDP": {"media", *upnp.LABELS},
@@ -71,6 +72,7 @@ FEATURES = {
 
 
 HINTS = {
+    ("esp", "mDNS · ZNP"): "CC2652P7 und IR angekündigt · Zuordnung per USB prüfen",
     ("esp", "mDNS · IR Mate"): "XIAO IR Mate angekündigt · Board prüfen und per USB einrichten",
     ("media", "mDNS"): "Google Cast",
     ("media", "AirPlay"): "AirPlay-Ankündigung ohne Wiedergabesteuerung",
@@ -190,6 +192,8 @@ def record(
     title, default, _ = TYPES[kind]
     if kind == "esp" and (via == "mDNS · IR Mate" or features == c.PARTS["ir"]):
         title = "IR-Hub"
+    if kind == "esp" and (via == "mDNS · ZNP" or features.startswith("Zigbee2MQTT · IR · ")):
+        title = "JARVIS-Gateway"
     return {
         "id": ident,
         "kind": kind,
@@ -436,6 +440,8 @@ class Directory:
             fresh = bool(live and 0 <= time.monotonic() - live["stamp"] <= c.FRESH)
             tested = fresh and not live["faults"] and r["state"] == "Bereit"
             features = " · ".join(c.PARTS[k] for k in r["spec"]["parts"])
+            if "gateway" in r["spec"]:
+                features = "Zigbee2MQTT · IR · " + c.GATEWAYS[r["spec"]["gateway"]]
             rows[ident] = record(
                 "esp",
                 ident,

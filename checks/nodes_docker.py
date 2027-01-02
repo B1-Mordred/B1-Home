@@ -20,6 +20,69 @@ async def until(test):
 
 
 class Broker(unittest.IsolatedAsyncioTestCase):
+    async def test_universal_gateway(self):
+        from app.nodes import znp
+        import socket
+
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            await asyncio.to_thread(znp.setup, root, "192.168.65.4")
+            cfg = json.loads((root / "data/configuration.yaml").read_bytes())
+            self.assertEqual(cfg["serial"]["port"], "tcp://192.168.65.4:6638")
+            self.assertEqual(cfg["serial"]["adapter"], "zstack")
+            self.assertEqual(cfg["advanced"]["network_key"], "GENERATE")
+            with self.assertRaises(ValueError):
+                znp.setup(root, "192.168.65.5")
+            broker = root / "broker"
+            conf = broker / "broker.conf"
+            conf.write_text(conf.read_text().replace("/broker/", str(broker) + "/").replace("0.0.0.0", "127.0.0.1"))
+            proc = await asyncio.create_subprocess_exec("mosquitto", "-c", str(conf), stdout=-3, stderr=-3)
+            clients = []
+            try:
+                def listening():
+                    with socket.socket() as sock:
+                        return sock.connect_ex(("127.0.0.1", 8883)) == 0
+                await until(listening)
+                requests = []
+
+                def respond(client, _, msg):
+                    data = json.loads(msg.payload)
+                    requests.append(data["time"])
+                    client.publish(znp.BRIDGE+"response/permit_join", c.dump(
+                        dict(transaction=data["transaction"], status="ok", data=dict(time=data["time"]))))
+
+                async def login(user, password):
+                    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
+                    clients.append(client)
+                    client.username_pw_set(user, password)
+                    client.tls_set(ca_certs=str(broker / "ca.crt"))
+                    client.connect("127.0.0.1", 8883)
+                    client.loop_start()
+                    await until(client.is_connected)
+                    return client
+
+                coordinator = await login("coordinator", cfg["mqtt"]["password"])
+                coordinator.on_message = respond
+                coordinator.subscribe(znp.BRIDGE+"request/permit_join")
+                coordinator.publish(znp.BRIDGE+"state", '{"state":"online"}', retain=True)
+                coordinator.publish(znp.BRIDGE+"devices", "[]", retain=True)
+                jarvis = await login("jarvis", json.loads((root / "client/account.json").read_text())["password"])
+                jarvis.publish(znp.BRIDGE+"request/permit_join", '{"time":120,"transaction":"denied"}')
+                await asyncio.sleep(.2)
+                self.assertEqual(requests, [])
+                with patch.object(znp, "HOST", "127.0.0.1"):
+                    self.assertEqual(await asyncio.to_thread(znp.operate, "list", None, root / "operator"), {})
+                    for seconds in ("60", "0"):
+                        await asyncio.to_thread(znp.operate, "join", seconds, root / "operator")
+                    self.assertEqual(requests, [60, 0])
+            finally:
+                for client in clients:
+                    client.disconnect()
+                    client.loop_stop()
+                if proc.returncode is None:
+                    proc.terminate()
+                await proc.wait()
+
     async def test_valetudo(self):
         from checks.valetudo_mqtt import main
         await main()

@@ -1,6 +1,7 @@
 """Separate TLS account for explicitly commissioned Zigbee2MQTT devices."""
 
 import asyncio
+import os
 import re
 import ssl
 import time
@@ -142,7 +143,10 @@ class Bridge:
             ):
                 raise ValueError()
         # tuya-on and the actual gateway must validate the same pinned CA.
-        self.tls = ssl.create_default_context(cafile="/config/zigbee.crt") if account else None
+        self.local = os.getenv("B1_ZNP_LOCAL") == "true"
+        ca_path = "/znp/ca.crt" if self.local else "/config/zigbee.crt"
+        self.tls = ssl.create_default_context(cafile=ca_path) if account else None
+        self.running = not self.local
         self.account = account
         self.rows = {r["id"]: r for r in rows}
         self.base = account.get("base", "zigbee2mqtt")
@@ -160,13 +164,19 @@ class Bridge:
         self.generation = object()
 
     def ready(self, ident):
-        return self.client is not None and ident in self.targets and ident not in self.offline
+        return self.running and self.client is not None and ident in self.targets and ident not in self.offline
 
     def online(self, ident):
         sample = self.samples.get(ident)
         return self.ready(ident) and sample is not None and 0 <= time.monotonic() - sample[0] < 60
 
     def receive(self, topic, payload, retained=False):
+        if self.local and topic == self.base + "/bridge/state":
+            self.running = False
+            self.samples.clear()
+            self.generation = object()
+            self.running = decode(payload, 1024)["state"] == "online"
+            return
         if topic == self.base + "/bridge/devices":
             self.clear()
             names = inventory(payload)
@@ -176,7 +186,7 @@ class Bridge:
                 if key not in names or item.get("friendly_name") != names[key][0]:
                     continue
                 desc = item["definition"]
-                if desc.get("vendor") == "Tuya" or key in self.rows:
+                if self.local or desc.get("vendor") == "Tuya" or key in self.rows:
                     self.found.add(key)
                 if key in self.rows and self.rows[key]["name"] == names[key][0]:
                     self.targets[key] = (self.base + "/" + names[key][0], properties(desc), c.digest(desc))
@@ -190,7 +200,7 @@ class Bridge:
                 self.offline.discard(key)
             return
         for key, (base, _, _) in self.targets.items():
-            if topic == base and not retained and key not in self.offline:
+            if self.running and topic == base and not retained and key not in self.offline:
                 self.samples.pop(key, None)
                 raw = decode(payload, 32768)
                 if isinstance(raw, dict):
@@ -212,6 +222,8 @@ class Bridge:
                     max_queued_incoming_messages=64,
                 ) as client:
                     self.client = client
+                    if self.local:
+                        await client.subscribe(self.base + "/bridge/state")
                     await client.subscribe(self.base + "/bridge/devices")
                     for row in self.rows.values():
                         await client.subscribe(self.base + "/" + row["name"])
@@ -226,6 +238,7 @@ class Bridge:
                 pass
             finally:
                 self.client = None
+                self.running = not self.local
                 self.clear()
             await asyncio.sleep(5)
 

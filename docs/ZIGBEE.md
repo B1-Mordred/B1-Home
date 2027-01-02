@@ -1,5 +1,7 @@
 # Zigbee2MQTT mit JARVIS verbinden
 
+Für einen eigenen Koordinator auf B1 siehe [JARVIS-Gateway mit CC2652P7](JARVIS-GATEWAY.md). Die folgende Anleitung betrifft ausschließlich den getrennten Lesezugang.
+
 Der optionale Empfänger übersetzt die Messungen eines freigegebenen Zigbee-Geräts für den [lokalen B1-Broker](JARVIS-13.0.md#mqtt-meldungen-einrichten). Zigbee2MQTT und der Zigbee-Koordinator bleiben auf ihrem bisherigen Rechner. JARVIS schaltet keine Funkgeräte an, öffnet kein Anlernfenster und sendet nichts an den Zigbee-Broker.
 
 Für die aktive Steuerung kompatibler Geräte gibt es den separaten [Tuya-Adapter](TUYA.md#zigbee2mqtt-aktiv-bedienen) mit eigenem Brokerkonto. Die folgenden Leserechte bleiben unverändert.

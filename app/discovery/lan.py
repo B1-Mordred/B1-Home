@@ -90,6 +90,7 @@ def host_id(info):
 # Browsers join through their existing HTTPS pairing request. Native clients may
 # advertise the optional B1 profiles. Advertisements confer no account or access.
 PROFILES = {
+    "_b1-znp": ("esp", c.ZNP_PORT, mac),
     "_esphomelib": ("esp", 6053, mac),
     "_googlecast": ("media", 8009, cast),
     "_airplay": ("media", 7000, service_id),
@@ -222,6 +223,8 @@ async def mdns(local, targets=None, metadata=None, recent=None, index=0, hints=N
                 rows.append(("valetudo", host, ip, label))
             else:
                 via = "mDNS · IR Mate" if (service, ident, ip) in infrared else method
+                if prefix == "_b1-znp":
+                    via = "mDNS · ZNP"
                 rows.append((kind, ident, ip, via))
     return rows
 

@@ -20,8 +20,8 @@ if (total > 300000 || lit > 120000) return;
 """
 
 
-def attach(out, pins, base, version):
-    """Reuse the signed node image, Wi-Fi, TLS, per-device ACL and live challenge."""
+def attach(out, pins, base, version, *, gateway=False):
+    """Reuse the signed node image, TLS, per-device ACL and live challenge."""
     for name in ("ir_ticket", "ir_start", "ir_nonce", "ir_last", "ir_previous"):
         out["globals"].append(dict(id=name, type="uint32_t", initial_value="0", restore_value=False))
     out["remote_transmitter"] = dict(id="ir_tx", pin=pins["tx"], carrier_duty_percent="33%", non_blocking=True)
@@ -43,11 +43,21 @@ id(wire_bus).publish_json("{base}/ir", [&](JsonObject root) {{
 }});
 id(ir_ticket) = 0;
 """}]})
-    out["mqtt"]["on_disconnect"] = [{"lambda": "id(ir_ticket)=0; id(nonce_b1)=0; id(ir_previous)=0;"}]
+    stop = "b1_znp::stop();" if gateway else ""
+    renew = f"""
+if (x["znp"].is<uint32_t>()) {{
+  if (id(wire_bus).is_connected() && x["version"].is<const char *>() &&
+      !strcmp(x["version"].as<const char *>(), "{version}"))
+    b1_znp::renew(x["znp"].as<uint32_t>());
+  return;
+}}
+""" if gateway else ""
+    out["mqtt"]["on_disconnect"] = [{"lambda": "id(ir_ticket)=0; id(nonce_b1)=0; id(ir_previous)=0;" + stop}]
     out["mqtt"]["on_json_message"] = [dict(topic=base + "/cmd", qos=0, then=[{"lambda": f"""
+{renew}
 if (!x["n"].is<uint32_t>() || !x["seq"].is<uint32_t>()) return;
 const uint32_t n=x["n"].as<uint32_t>(), seq=x["seq"].as<uint32_t>();
-if (!n) {{ id(ir_ticket)=0; id(nonce_b1)=0; id(ir_previous)=0; return; }}
+if (!n) {{ {stop} id(ir_ticket)=0; id(nonce_b1)=0; id(ir_previous)=0; return; }}
 if (!seq || (n!=id(nonce_b1) && n!=id(ir_previous)) || uint32_t(millis()-id(stamp_b1))>2000U ||
     !id(safe_b1) || !id(wire_bus).is_connected() ||
     !x["version"].is<const char *>() || strcmp(x["version"].as<const char *>(),"{version}")) return;

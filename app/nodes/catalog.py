@@ -155,8 +155,12 @@ def measures(spec):
     return [key for part in spec["parts"] for key in READS.get(part, ())]
 
 
+GATEWAYS = {"wifi": "WLAN", "w5500": "Ethernet · W5500"}
+ZNP_PORT = 6638
+
+
 def profile(a):
-    fields(a, ("board", "parts", "addresses", "maximum", "amps", "thermal"))
+    fields(a, ("board", "parts", "addresses", "maximum", "amps", "thermal", "gateway"))
     board = a["board"]
     pins = HARDWARE[board]["pins"]
     parts = a["parts"]
@@ -178,6 +182,11 @@ def profile(a):
         amps=integer(a.get("amps", 1000), 50, 3000),
         thermal=integer(a.get("thermal", 45), 20, 60),
     )
+    if "gateway" in a:
+        if (board != "esp32dev" or parts != ["ir"] or not isinstance(a["gateway"], str)
+                or a["gateway"] not in GATEWAYS):
+            raise ValueError("Gateway benötigt das IR-Profil auf einem klassischen ESP32")
+        result["gateway"] = a["gateway"]
     for k in set(parts) & set(OPT):
         num = addr.get(k, OPT[k][0])
         if type(num) != int or num not in OPT[k]:
@@ -203,6 +212,14 @@ def wiring(s):
         else:
             port = f"GPIO {pins[part]}"
         rows.append(PARTS[part] + " → " + port)
+    if "gateway" in s:
+        rows += [
+            "JARVIS-Gateway · ESP32-WROOM ohne PSRAM · " + GATEWAYS[s["gateway"]],
+            "CC2652P7 mit Z-Stack-Koordinator · TXD → GPIO 16 (RX2) · RXD ← GPIO 17 (TX2) · GND verbinden",
+            f"115200 8N1 · TCP {ZNP_PORT} nur für B1 · unverschlüsselt, eigenes vertrauenswürdiges Netz verwenden",
+        ]
+        if s["gateway"] == "w5500":
+            rows.append("W5500 · SCK 18 · MISO 19 · MOSI 23 · CS 21 · INT 22 · RST 26 · kein WLAN")
     if outputs(s):
         rows += [
             f"Freigabekontakt an GPIO {pins['guard']} · geschlossen gegen GND. Offen bedeutet Stopp.",
@@ -230,7 +247,12 @@ def zero(s):
 
 
 def sample(s, raw):
-    fields(raw, ("version", "n", "ack", "values", "levels", "guard"))
+    fields(raw, ("version", "n", "ack", "values", "levels", "guard") + (("znp",) if "gateway" in s else ()))
+    extra = {}
+    if "gateway" in s:
+        status = fields(raw["znp"], ("mode", "rx", "tx", "errors"))
+        extra["znp"] = {k: integer(status[k], 0, 3 if k == "mode" else 0xffffffff)
+                        for k in ("mode", "rx", "tx", "errors")}
     values = raw["values"]
     if not isinstance(values, dict) or set(values) != set(measures(s)):
         raise ValueError()
@@ -251,6 +273,7 @@ def sample(s, raw):
         values=values,
         levels=levels(s, raw["levels"]),
         guard=flag(raw["guard"]),
+        **extra,
     )
 
 

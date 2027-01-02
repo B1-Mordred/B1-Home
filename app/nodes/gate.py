@@ -52,7 +52,7 @@ def certificates(root, host, *, terminal=False):
                     x509.AuthorityKeyIdentifier.from_issuer_public_key(ca.public_key()), critical=False
                 )
             )
-            if is_ca and terminal:
+            if is_ca:
                 # Strict TLS clients require the CA's path length to be backed by keyCertSign.
                 b = b.add_extension(
                     x509.KeyUsage(
@@ -337,6 +337,15 @@ log_dest none
             self.infrared.reset(dev)
             self.rows.pop(dev, None)
             self.send(dev, dict(n=0, seq=0))
+        elif op == "znp":
+            # Never grant from a discovery hint or an IR command. This capability
+            # authorizes only the fixed B1 peer, for at most ten seconds.
+            c.fields(a, ("device", "binding", "version", "n"))
+            stamp, sample, _ = self.rows[dev]
+            if ("gateway" not in row["spec"] or not 0 <= now - stamp < 2 or not sample["guard"]
+                    or sample["version"] != a["version"] or sample["n"] != c.integer(a["n"], 1, 0xffffffff)):
+                raise ValueError()
+            self.send(dev, dict(znp=sample["n"], version=sample["version"]))
         elif op == "set" and row["spec"]["parts"] != ["ir"]:
             stamp, sample, used = self.rows[dev]
             spec = row["spec"]

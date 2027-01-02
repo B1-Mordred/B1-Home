@@ -1205,6 +1205,14 @@
           <label>Stopp ab mA mit INA219<input type="number" id="nodeCurrent"></label>
         </div>
         <div class="capgrid" id="nodeParts"></div>
+        <label>Zigbee2MQTT und Infrarot
+          <select id="nodeGateway">
+            <option value="">Kein Zigbee-Gateway</option>
+            <option value="w5500">JARVIS-Gateway · CC2652P7 mit W5500-Ethernet</option>
+            <option value="wifi">JARVIS-Gateway · CC2652P7 mit WLAN</option>
+          </select>
+        </label>
+        <p id="nodeGatewayHint" hidden>Nur ESP32-WROOM ohne PSRAM. Mit Stufe 3 und geprüfter Firmware kann B1 über TCP 6638 direkt auf den Koordinator zugreifen. Diesen unverschlüsselten Datenstrom nur im abgeschotteten Gerätenetz verwenden.</p>
         <div class="row"><button id="nodeDraft">Anschlussplan anzeigen</button></div>
         <pre id="nodeWiring"></pre>
         <label class="toggle"><input type="checkbox" id="nodeChecked">Boardvariante, Verdrahtung und unabhängigen Lastschutz geprüft</label>

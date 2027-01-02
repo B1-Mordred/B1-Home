@@ -10,6 +10,8 @@ Die **[bisherige lokale Einrichtung](docs/WERKZEUGSTUFEN.md#lokale-einrichtung-a
 
 **[Tasmota](docs/TASMOTA.md)** liefert freigegebene Luft-, Strom- und Wassermessungen über MQTT. Im [Geräteverzeichnis](docs/JARVIS-12.0.md) kannst du außerdem den Druckerstatus prüfen und kompatible AV-Receiver bedienen.
 
+**[JARVIS-Gateway](docs/JARVIS-GATEWAY.md)** kombiniert einen ESP32-WROOM, CC2652P7 und einen lernfähigen IR-Sender mit WLAN oder W5500-Ethernet. Zigbee2MQTT läuft optional in Docker auf B1. [Stückliste und Anschlussplan](docs/JARVIS-GATEWAY.md#stückliste-und-anschlussplan) · [Fernbedienungen anlernen](docs/IR-HUB.md)
+
 **[Tuya und Smart Life](docs/TUYA.md)** ergänzt das Geräteverzeichnis um WLAN, Zigbee2MQTT, Bluetooth LE und kompatible Hub-Untergeräte. Der optionale Dienst unterstützt kanalweise Freigaben, Messwerte, Sprachvorschläge und Regeln. Die Cloud bleibt standardmäßig aus.
 
 **[Zigbee2MQTT](docs/ZIGBEE.md)** kann freigegebene Messungen von Kontakten, Bewegungsmeldern, Tastern und Klimasensoren an den lokalen Gerätebroker weitergeben. Heizungs- und Rollladenwerte sind nur lesbar.

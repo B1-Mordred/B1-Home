@@ -70,6 +70,8 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
 
 
 class Hub(unittest.IsolatedAsyncioTestCase):
+    profile = SPEC
+    title = "IR-Hub"
     grant = base.Devices.grant
     document = base.Devices.document
     confirm = base.Devices.confirm
@@ -92,7 +94,7 @@ class Hub(unittest.IsolatedAsyncioTestCase):
         await self.setup_mode()
         await self.save("room", **base.ROOM)
         await self.save("probe")
-        await self.save("register", device=DEV, spec=SPEC, name="IR-Hub", room="Wohnzimmer",
+        await self.save("register", device=DEV, spec=self.profile, name="IR-Hub", room="Wohnzimmer",
                         x=5, y=6, cap=3, checked=True)
         await self.save("build", device=DEV)
         await self.drain()
@@ -283,7 +285,7 @@ class Hub(unittest.IsolatedAsyncioTestCase):
         await self.allow(row, "browser")
         self.d.discovery.enabled = True
         items = self.d.discovery.state(P, setup=self.s)["devices"]
-        found, = [r for r in items if r["title"] == "IR-Hub"]
+        found, = [r for r in items if r["title"] == self.title]
         self.assertEqual(found["via"], "MQTT")
         self.assertEqual(found["id"], self.h.state(P, setup=self.s)["devices"][0]["infrared"]["ref"])
         self.assertTrue(found["managed"] and found["online"])

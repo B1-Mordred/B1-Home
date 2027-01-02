@@ -79,6 +79,8 @@ Eine Änderung an Heizung oder Rollladen musst du im lokalen Browser mit dem B1-
 
 ## Zigbee2MQTT aktiv bedienen
 
+Beim [JARVIS-Gateway mit eigenem Broker](JARVIS-GATEWAY.md#ein-gerät-anlernen) liegen die Zigbee-Zuordnungen separat in `.local/gateway/client/devices.json`. Nur bei einem externen Broker den folgenden Kontoeintrag verwenden.
+
 Der bestehende [Zigbee-Empfänger](ZIGBEE.md) bleibt rein lesend. Der Tuya-Dienst verwendet ein separates Konto am Quellbroker auf Port 8883. Die CA nach `.local/tuya/config/zigbee.crt` kopieren. Das Serverzertifikat muss für die private IPv4-Adresse gültig sein.
 
 ```json

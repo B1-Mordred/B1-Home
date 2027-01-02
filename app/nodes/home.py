@@ -398,7 +398,10 @@ class Home:
         with self.db:
             self.pause(self.get(p, dev), "Gerätestopp")
         self.d.revision[p] = self.d.revision.get(p, 0) + 1
-        if self.get(p, dev)["spec"]["parts"] == ["ir"]:
+        spec = self.get(p, dev)["spec"]
+        if "gateway" in spec:
+            return dict(text="IR gesperrt. Zigbee-Verbindung endet spätestens nach Ablauf der 10-s-Freigabe. Bereits geschaltete Geräte bleiben unverändert.")
+        if spec["parts"] == ["ir"]:
             return dict(text="IR-Hub gesperrt. Bereits übertragene Tasten lassen sich nicht zurücknehmen.")
         return dict(
             text="Gerät gesperrt. AUS angefordert. Lokaler Befehlsablauf spätestens nach 15 Sekunden."
@@ -1130,6 +1133,20 @@ class Home:
         cmd.update(used=frame["n"], seq=seq, pending=now)
         return dict(**key(r), seq=seq, version=r["active"], levels=cmd["levels"], n=frame["n"])
 
+    async def renew_gateway(self, r):
+        if not self.same(r) or self.level(r["project"], r) < 3 or r["state"] != "Bereit":
+            return
+        try:
+            frame = self.ready(r)
+            if time.monotonic() - self.live[r["device"]]["stamp"] >= 2:
+                return
+            await self.call("bus", "znp", **key(r), version=r["active"], n=frame["n"])
+        except Exception:
+            # A heartbeat may have advanced during RPC. Never reuse the old frame.
+            return
+        if not self.same(r) or self.level(r["project"], r) < 3:
+            await self.off(r)
+
     async def tick(self):
         try:
             snapshot = await self.call("bus", "snapshot")
@@ -1172,6 +1189,9 @@ class Home:
             self.d.world.control.tick()
         for r in self.devices():
             dev = r["device"]
+            if "gateway" in r["spec"]:
+                await self.renew_gateway(r)
+                continue
             if dev not in self.lease and not r["rule"]:
                 continue
             try:

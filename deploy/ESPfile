@@ -8,6 +8,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends git ca-certific
 COPY app/__init__.py ./app/
 COPY app/nodes ./app/nodes
 COPY checks/nodes_firmware.py ./checks/
+COPY checks/znp_bridge.cpp ./checks/
 ARG B1_UID=1000
 ARG B1_GID=1000
 # Package installation must never leave a root-owned cache in the build user's home.
@@ -16,6 +17,8 @@ ENV HOME=/opt/esp USER=builder XDG_CACHE_HOME=/opt/esp/.cache \
 RUN mkdir -p /opt/esp/.cache/esphome/idf/esphome /opt/esp/platformio /opt/esp/data /opt/esp/espressif && \
     chown -R "$B1_UID:$B1_GID" /opt/esp
 USER ${B1_UID}:${B1_GID}
+RUN --network=none c++ -std=c++17 -Wall -Wextra -Werror checks/znp_bridge.cpp -o /tmp/znp-test && \
+    timeout 10 /tmp/znp-test && rm /tmp/znp-test
 RUN --network=none python -m app.nodes.agent validate && python -m checks.nodes_firmware -v
 ENTRYPOINT ["python","-m","app.nodes.agent"]
 CMD ["build"]

@@ -169,8 +169,8 @@ window.discoveryUI=({shelly,tuya,panel,sendAction,confirmAction,bind,whenIdle,re
       function action(label){
         const b=document.createElement("button");b.type="button";b.textContent=label;actions.append(b);return b;
       }
-      if(r.kind==="esp"&&r.title==="IR-Hub"&&openIR&&!$("nodeSetup").hidden){
-        action(r.managed?"Fernbedienungen":"IR-Hub einrichten").onclick=()=>openIR(r);
+      if(r.kind==="esp"&&["IR-Hub","JARVIS-Gateway"].includes(r.title)&&openIR&&!$("nodeSetup").hidden){
+        action(r.managed?"Fernbedienungen":r.title+" einrichten").onclick=()=>openIR(r);
       }
       if(r.driver&&r.saved&&r.online){
         const read=action("Status lesen");

@@ -15,6 +15,8 @@ Netzzugang für den laufenden Baudienst einrichten.
 
 Unter **Projekte → Geräte** richtest du einen Raum und ein Gerät ein, prüfst die Verdrahtung und verfolgst dessen Rückmeldungen. Alle Berechnungen laufen auf B1 oder dem zugeordneten ESP. Die Geräteerweiterung ist zunächst aus. Sie benötigt weder einen Cloud-Zugang noch Home Assistant. Für eine vorhandene Home-Assistant-Installation gilt weiter die getrennte Freigabe des bisherigen Adapters. Dieser Adapter bleibt im Offline-Modus abgeschaltet.
 
+Das [JARVIS-Gateway](JARVIS-GATEWAY.md) verbindet den klassischen ESP32 mit einem CC2652P7, Infrarot und wahlweise einem W5500. Die Ethernet-Variante funktioniert ohne WLAN-Profil.
+
 Für den [IR-Hub mit ESP32 oder XIAO Smart IR Mate](IR-HUB.md) gelten eigene Anschlüsse und Tastenfreigaben.
 
 ## Auf B1 einrichten

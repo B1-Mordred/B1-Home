@@ -140,6 +140,8 @@ def compile_image(config, generate=False, *, synthetic=False):
             from . import offline
             env["PLATFORMIO_CACHE_DIR"] = offline.prepare(WORK)
         path = WORK / "device.yaml"
+        if config["esphome"].get("includes") == ["znp_bridge.h"]:
+            shutil.copyfile(Path(__file__).with_name("znp_bridge.h"), WORK / "znp_bridge.h")
         rpc.save(path, yaml.safe_dump(config, sort_keys=False, allow_unicode=True).encode())
         sink = WORK / "prepare.log"
         with sink.open("wb") if synthetic else open(os.devnull, "wb") as stream:
@@ -189,7 +191,8 @@ def build(a):
         raise ValueError()
     if len(list(ARCHIVE.glob("*.json"))) >= 256:
         raise ValueError()
-    config = firmware.render(device, s, v, row, json.loads(vault.read(WIFI, "wifi")))
+    wifi = None if s.get("gateway") == "w5500" else json.loads(vault.read(WIFI, "wifi"))
+    config = firmware.render(device, s, v, row, wifi)
     key = make_key()
     raw = compile_image(config)
     if row != credential(device, binding):
@@ -224,13 +227,15 @@ def prepare(generate=False):
     with tempfile.TemporaryDirectory() as root:
         ca, fp = certificates(Path(root), "192.168.65.2")
         standard = [part for part in c.PARTS if part != "ir"]
-        variants = [(b, standard.copy()) for b in c.BOARDS]
-        for board, parts in variants + [("esp32dev", ["ir"]), (c.XIAO, ["ir"])]:
+        variants = [(b, standard.copy(), {}) for b in c.BOARDS]
+        variants += [("esp32dev", ["ir"], {}), (c.XIAO, ["ir"], {})]
+        variants += [("esp32dev", ["ir"], dict(gateway=kind)) for kind in c.GATEWAYS]
+        for board, parts, extra in variants:
             if board == "nodemcuv2":
                 parts.remove("signal")
             config = firmware.render(
                 "esp-123456abcdef",
-                dict(board=board, parts=parts),
+                dict(board=board, parts=parts, **extra),
                 "a" * 32,
                 dict(ca=ca, fingerprint=fp, host="192.168.65.2", password="a" * 64),
                 dict(ssid="Synthetisch", password="test_only"),
@@ -240,7 +245,7 @@ def prepare(generate=False):
                 raise ValueError()
             print(
                 "JARVIS 6.5 · "
-                + board
+                + board + (" · Gateway " + extra["gateway"] if extra else "")
                 + (
                     " · ESPHome-Konfiguration"
                     if generate

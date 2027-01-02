@@ -78,6 +78,7 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
     camera:checked("nodeCamera"),voice:checked("nodeVoice"),objects:[...$("nodeObjects").children].map(row=>
     Object.fromEntries([...row.querySelectorAll("[data-key]")].map(e=>[e.dataset.key,e.type==="number"?e.valueAsNumber:e.value.trim()])))});
   function setup(){
+    resetGateway();
     options("nodeBoard",Object.entries(model.boards).map(([k,v])=>[k,v.name]));
     for(const id of ["nodeCap","nodeLimit"])options(id,levelOptions);
     const defaults={nodeCap:2,nodeMax:70,nodeHeat:45,nodeCurrent:1000,nodeX:10,nodeY:10,nodePct:30,nodeSeconds:30,
@@ -99,7 +100,8 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
   }
   const specification=()=>{
     const parts=Object.keys(model.parts).filter(k=>checked("nodePart-"+k));
-    return {board:val("nodeBoard"),parts,maximum:number("nodeMax"),thermal:number("nodeHeat"),amps:number("nodeCurrent"),
+    return {board:val("nodeBoard"),parts,...(val("nodeGateway")?{gateway:val("nodeGateway")} : {}),
+      maximum:number("nodeMax"),thermal:number("nodeHeat"),amps:number("nodeCurrent"),
       addresses:Object.fromEntries(parts.filter(k=>model.addresses[k]).map(k=>[k,Number(val("nodeAddr-"+k))]))};
   };
   let flashSelection="";
@@ -183,6 +185,14 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
     for(const e of model.events)$("nodeLog").append(element("p",at(e.stamp)+" · "+e.text));
     if(!d){box.append(element("p","Raum anlegen, Board prüfen und Komponenten auswählen."));return;}
     box.append(element("strong",d.state+" · "+d.room+" · Stufe "+d.level),element("small",d.device),element("p",d.working||d.note));
+    if(d.spec.gateway){
+      const z=d.sample?.znp;
+      const link=["gesperrt","wartet auf Zigbee2MQTT","TCP verbunden","Fehler bei UART oder TCP"];
+      const label=d.spec.gateway==="wifi"?"WLAN":"W5500";
+      box.append(element("p","CC2652P7 · "+label+" · "+(z?link[z.mode]:"kein aktueller Status")));
+      if(z)box.append(element("small","UART seit Start · "+z.rx+" Byte empfangen · "+z.tx+" Byte gesendet · "+z.errors+" Unterbrechungen"));
+      if(d.level<3)box.append(element("p","Die Zigbee-Verbindung erfordert Stufe 3 für Gerät, Geräte und Smart Home.","nodeWarn"));
+    }
     if(d.sample){
       const metrics=element("div",undefined,"nodeMeasures");
       for(const [k,v] of Object.entries({...d.sample.values,...d.sample.levels})){
@@ -199,7 +209,8 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
   let probeTimer,policyEpoch;
   function buildHint(){
     const cap=Number(val("nodeCap"));
-    const hint=cap<3?"Automatischer Firmwarebau erfordert mindestens Gerätestufe 3. Auf Stufe 2 ist die einfache Zuordnung möglich.":
+    const hint=val("nodeGateway")&&val("nodeBoard")!=="esp32dev"?"Für das Gateway einen klassischen ESP32-WROOM wählen.":
+      cap<3?"Automatischer Firmwarebau erfordert mindestens Gerätestufe 3. Auf Stufe 2 ist die einfache Zuordnung möglich.":
       !(model?.commissionLevel>=3)||cap>model.level?"Freigaben prüfen. Projekt, Geräte, Smart Home, Arbeitsplatz, Gedächtnis, persönliche Autonomie und Firmware müssen den Bau auf Stufe 3 erlauben.":
       !probe||probe.board!==val("nodeBoard")?"Zuerst den USB-Chip prüfen und das passende Boardprofil wählen.":
       !checked("nodeChecked")?"Anschlussplan und Verdrahtung prüfen und die Prüfung bestätigen.":"";
@@ -287,7 +298,21 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
     if(e.target.id!=="nodeChecked"){$("nodeChecked").checked=false;empty("nodeWiring");}
     buildHint();
   };
+  function resetGateway(){
+    set("nodeGateway","");$("nodeGatewayHint").hidden=true;
+    for(const input of $("nodeParts").querySelectorAll("input"))input.disabled=false;
+  }
+  $("nodeGateway").onchange=()=>{
+    if(!val("nodeGateway")){resetGateway();return;}
+    $("nodeGatewayHint").hidden=false;
+    set("nodeBoard","esp32dev");
+    if(!val("nodeName")||["Eckleuchte","IR-Hub"].includes(val("nodeName")))set("nodeName","JARVIS-Gateway");
+    for(const k of Object.keys(model.parts)){
+      const input=$("nodePart-"+k);input.checked=k==="ir";input.disabled=true;
+    }
+  };
   $("nodeIRExample").onclick=()=>{
+    resetGateway();
     set("nodeName","IR-Hub");set("nodeBoard",probe?.board||val("nodeBoard"));set("nodeCap",3);
     for(const k of Object.keys(model.parts))$("nodePart-"+k).checked=k==="ir";
     $("nodeChecked").checked=false;empty("nodeWiring");buildHint();
@@ -303,6 +328,7 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
   bind("irDelete",()=>device("irDelete",{id:val("irKey")}));
   bind("irSend",async()=>(await sendAction("nodes",{verb:"irSend",value:{device:val("nodeSelect"),id:val("irKey")}})).text);
   $("nodeExample").onclick=()=>{
+    resetGateway();
     set("nodeName","Eckleuchte");set("nodeBoard",probe?.board||"esp32dev");set("nodeMax",60);
     for(const k of Object.keys(model.parts))$("nodePart-"+k).checked=["led","lux","motion","power","bme"].includes(k);
     $("nodeChecked").checked=false;empty("nodeWiring");buildHint();
@@ -358,7 +384,7 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
     const target=$(hub?"irPanel":"nodeSetup");
     target.open=true;
     target.scrollIntoView({block:"start"});
-    $(hub?"irKey":"nodeIRExample").focus({preventScroll:true});
+    $(hub?"irKey":row.title==="JARVIS-Gateway"?"nodeGateway":"nodeIRExample").focus({preventScroll:true});
   }
   return {render,reset,refreshPins,openIR};
 };

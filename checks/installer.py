@@ -753,6 +753,39 @@ esac
         self.invoke("valetudo-signal",False)
         self.assertNotIn("valetudo.yaml",self.invoke("start"))
 
+    def test_gateway_is_opt_in_lan_without_wifi_and_explicit_join(self):
+        self.invoke("install")
+        with (self.root/".env").open("a") as f:
+            f.write("\nB1_IOT_ADDRESS=192.168.65.2\n")
+        self.assertIn("wifi app.nodes.vault lan", self.invoke("nodes-lan"))
+        for kind in ("registry", "archive", "signer", "wifi"):
+            (self.root/(".local/device-keys/"+kind)).write_bytes(bytes(32))
+        self.assertNotIn("gateway.yaml", self.invoke("offline-devices"))
+        self.invoke("gateway-start", False)
+        self.assertIn("pull zigbee2mqtt", self.invoke("gateway-install"))
+        self.invoke("gateway-setup", False)
+        setup = self.invoke("gateway-setup", False, args=("192.168.65.4",))
+        self.assertIn("znp-setup app.nodes.znp setup 192.168.65.4", setup)
+        (self.root/".local/gateway/configured").touch()
+        self.assertIn("app.nodes.znp refresh", self.invoke("gateway-on"))
+        self.invoke("tuya-on")
+        calls = self.invoke("offline-devices")
+        self.assertIn("-f tuya.yaml -f gateway.yaml", calls)
+        self.assertNotIn(" pull ", calls)
+        self.assertNotIn(" join ", calls)
+        self.assertNotIn("-d zigbee2mqtt", calls)
+        self.assertIn("--no-deps zigbee2mqtt", self.invoke("gateway-start"))
+        self.assertIn("app.nodes.znp list", self.invoke("gateway-list"))
+        for seconds in ("60", "120", "0"):
+            self.assertIn("app.nodes.znp join "+seconds, self.invoke("gateway-join", args=(seconds,)))
+        for bad in ("-1", "61", "0 120", "forever"):
+            self.assertNotIn("znp-operator", self.invoke("gateway-join", False, args=(bad,)))
+        self.assertIn("stop zigbee2mqtt", self.invoke("gateway-stop"))
+        self.invoke("gateway-off", False)
+        self.assertIn("gateway.yaml --profile * down", self.invoke("tuya-off"))
+        self.invoke("gateway-off")
+        self.assertNotIn("gateway.yaml", self.invoke("tuya-on"))
+
     def test_device_offline_and_explicit_usb(self):
         self.invoke("install")
         self.invoke("offline-devices",False)

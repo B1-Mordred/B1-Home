@@ -19,7 +19,7 @@ node_dirs() {
   done
 }
 node_key_check() {
-  if test -f .local/nodes/wireless/wifi.json || test -f .local/nodes/broker/ca.crt || test -f .local/nodes/signer/device.ed25519; then
+  if test -f .local/nodes/wireless/wifi.json || test -f .local/nodes/wireless/lan.ready || test -f .local/nodes/broker/ca.crt || test -f .local/nodes/signer/device.ed25519; then
     for name in registry wifi archive signer; do
       test -s ".local/device-keys/$name" || { echo "Geräteschlüssel aus separater Sicherung wiederherstellen." >&2; exit 1; }
     done
@@ -40,9 +40,14 @@ node_start() {
     echo "Lokalen Arbeitsbereich zuerst installieren und aktivieren." >&2; exit 1; }
   node_address
   node_dirs
-  for path in .local/device-keys/registry .local/device-keys/wifi .local/device-keys/archive .local/device-keys/signer .local/nodes/wireless/wifi.json; do
-    test -s "$path" && test -f "$path" && test ! -L "$path" || { echo "WLAN-Profil und Schlüssel prüfen. Ersteinrichtung mit ./b1 nodes-wifi." >&2; exit 1; }
+  for path in .local/device-keys/registry .local/device-keys/wifi .local/device-keys/archive .local/device-keys/signer; do
+    test -s "$path" && test -f "$path" && test ! -L "$path" || { echo "Geräteschlüssel prüfen. Ersteinrichtung mit ./b1 nodes-wifi oder ./b1 nodes-lan." >&2; exit 1; }
   done
+  test ! -L .local/nodes/wireless/wifi.json
+  if ! test -f .local/nodes/wireless/lan.ready; then
+    test -f .local/nodes/wireless/wifi.json && test -s .local/nodes/wireless/wifi.json || {
+      echo "WLAN-Profil fehlt. ./b1 nodes-wifi oder für Ethernet ./b1 nodes-lan verwenden." >&2; exit 1; }
+  fi
   node_down
   touch .local/nodes.active
   node_compose up --no-build --pull never --wait --wait-timeout 90 -d bus build || { node_down; exit 1; }

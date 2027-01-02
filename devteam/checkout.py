@@ -21,6 +21,7 @@ TEST_FILES = {
     )
 }
 ROOT_FILES = TEST_FILES | {
+    "app/nodes/znp_bridge.h", "checks/znp_bridge.cpp", "gateway.yaml",
     "tools/build_discovery_catalog.py",
     "app/local_profiles.py", "app/static/terminal.webmanifest",
     "terminals/release.py", "terminals/provision.py", "terminals/desktop/debian.sh", "terminals/desktop/windows.ps1", "terminals/desktop/search.html",

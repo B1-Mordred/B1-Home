@@ -1,5 +1,7 @@
 # IR-Fernbedienungen mit JARVIS
 
+Für den kombinierten Betrieb mit Zigbee2MQTT und optionalem Ethernet den [Anschlussplan des JARVIS-Gateways](JARVIS-GATEWAY.md) verwenden. Die IR-Tasten und Sprachrechte bleiben gleich.
+
 Ein Hub im Wohnzimmer kann Tasten für den Receiver, den Fernseher und weitere Geräte speichern lassen. JARVIS hält die Pulsfolgen im verschlüsselten Projektgedächtnis auf B1. Der ESP32 sendet und empfängt optisch. Am Pioneer VSX-531 bleiben Gehäuse und RMC-Leitung unberührt.
 
 **Voraussetzungen.** Der Betrieb braucht das lokale WLAN und den B1-Gerätedienst mit MQTT über TLS. ESPHome dient als Werkzeug zum Firmwarebau. Weder Home Assistant noch ein Internetdienst werden zur Steuerung benötigt. Für die einmalige Vorbereitung der Docker-Images sind Paketquellen oder vorbereitete Images erforderlich.

@@ -10,7 +10,8 @@ def render(device, s, version, registry, wifi):
     version = c.token(version)
     addr = c.address(registry["host"])
     key = c.token(registry["password"], 64)
-    for name, n, m in (("ssid", 1, 32), ("password", 8, 63)):
+    wired = s.get("gateway") == "w5500"
+    for name, n, m in (() if wired else (("ssid", 1, 32), ("password", 8, 63))):
         value = wifi[name]
         if (
             not isinstance(value, str)
@@ -52,9 +53,13 @@ def render(device, s, version, registry, wifi):
         "esphome": dict(name=device, build_path="/tmp/forge/build", compile_process_limit=2),
         chip: dict(board=s["board"]),
         "mqtt": mqtt,
-        "wifi": dict(ssid=wifi["ssid"], password=wifi["password"], power_save_mode="none"),
         "logger": dict(level="WARN", baud_rate=0),
     }
+    if wired:
+        out["ethernet"] = dict(type="W5500", clk_pin=18, miso_pin=19, mosi_pin=23,
+                               cs_pin=21, interrupt_pin=22, reset_pin=26, clock_speed="20MHz")
+    else:
+        out["wifi"] = dict(ssid=wifi["ssid"], password=wifi["password"], power_save_mode="none")
     if chip == "esp32":
         out[chip]["framework"] = dict(type="esp-idf")
     if s["addresses"]:
@@ -205,5 +210,19 @@ if (!id(safe_b1) || uint32_t(millis()-id(lease_b1)) >= 15000U) {
     ]
     if parts == ["ir"]:
         from .ir_firmware import attach
-        attach(out, pins, base, version)
+        attach(out, pins, base, version, gateway="gateway" in s)
+    if "gateway" in s:
+        out["esphome"].update(includes=["znp_bridge.h"], on_boot={
+            "priority": -100, "then": [{"lambda": f'b1_znp::begin("{addr}", {c.ZNP_PORT});'}]})
+        out["mdns"] = dict(services=[dict(service="_b1-znp", protocol="_tcp", port=c.ZNP_PORT,
+                                          txt=dict(mac=device[4:], radio_type="zstack", version="1"))])
+        out["mqtt"]["reboot_timeout"] = "0s"
+        out["interval"][1]["then"][0]["mqtt.publish_json"]["payload"] += """
+b1_znp::heartbeat(id(nonce_b1));
+auto znp = root["znp"].to<JsonObject>();
+znp["mode"] = b1_znp::mode.load();
+znp["rx"] = b1_znp::received.load();
+znp["tx"] = b1_znp::sent.load();
+znp["errors"] = b1_znp::errors.load();
+"""
     return out

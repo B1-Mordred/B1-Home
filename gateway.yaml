@@ -1,0 +1,65 @@
+# Optional overlay for tuya.yaml. No host ports, no USB socket, no public UI.
+x-node: &node
+  image: b1-home-nodes:1
+  user: "${B1_UID:-1000}:${B1_GID:-1000}"
+  read_only: true
+  init: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: {driver: "none"}
+  mem_limit: 128m
+  pids_limit: 32
+  tmpfs: ["/tmp:size=8m,mode=1777,noexec,nosuid,nodev"]
+services:
+  gateway:
+    environment:
+      B1_ZNP_LOCAL: "true"
+    volumes:
+      - ./.local/gateway/client:/znp:ro
+    networks: [default, zigbee]
+    depends_on:
+      znp-broker: {condition: service_healthy}
+  znp-setup:
+    <<: *node
+    profiles: [setup]
+    network_mode: none
+    volumes:
+      - ./.local/gateway:/setup
+  znp-broker:
+    <<: *node
+    entrypoint: ["mosquitto", "-c", "/broker/broker.conf"]
+    restart: unless-stopped
+    networks:
+      zigbee: {ipv4_address: "172.30.65.2"}
+    volumes:
+      - ./.local/gateway/broker:/broker:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1',8883),2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+  znp-operator:
+    <<: *node
+    profiles: [setup]
+    networks: [zigbee]
+    volumes:
+      - ./.local/gateway/operator:/operator:ro
+  zigbee2mqtt:
+    <<: *node
+    profiles: [radio]
+    image: ghcr.io/koenkk/zigbee2mqtt:2.15.0
+    networks: [default, zigbee]
+    depends_on:
+      znp-broker: {condition: service_healthy}
+    mem_limit: 512m
+    pids_limit: 80
+    restart: "on-failure:5"
+    stop_grace_period: 30s
+    volumes:
+      - ./.local/gateway/data:/app/data
+networks:
+  zigbee:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.65.0/28

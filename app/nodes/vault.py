@@ -3,6 +3,7 @@
 import getpass
 import json
 import os
+import sys
 from pathlib import Path
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from . import rpc
@@ -33,6 +34,9 @@ if __name__ == "__main__":
         if not (KEYS / k).exists():
             rpc.save(KEYS / k, os.urandom(32))
         cipher(k)
+    if sys.argv[1:] == ["lan"]:
+        print("Geräteschlüssel bereit. Das LAN-Profil benötigt keine WLAN-Daten.")
+        raise SystemExit(0)
     if not os.isatty(0):
         raise SystemExit("Interaktives Terminal erforderlich.")
     ssid = getpass.getpass("WLAN-Name (verdeckt) · ")

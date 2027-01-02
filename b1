@@ -42,8 +42,9 @@ case "$action" in
   backup-recover|update-backup|update-check|update-compare|update-config|update-list|update-recover)
     exec /bin/sh deploy/checkpoint.sh "$@" ;;
   cinema-plex|cinema-tv|cinema-discover|cinema-nas) exec python3 -IB deploy/cinema.py "$@" ;;
+  gateway-install|gateway-setup|gateway-on|gateway-start|gateway-stop|gateway-list|gateway-join|gateway-off|nodes-lan) ;;
   tuya-install|tuya-on|tuya-off|cinema-install|cinema-on|cinema-off|cinema-token|cinema-check|valetudo-install|valetudo-test|valetudo-add|valetudo-signal|valetudo-remove|valetudo-off|terminal-flash|world-install|terminals-install|terminals-off|mqtt-add|mqtt-remove|nodes-scan|nodes-install|nodes-wifi|nodes-usb|nodes-detach|nodes-off|speakers-install|voices-install|cameras-install|cameras-test|cameras-on|cameras-off|offline-cameras|install|setup|browser-test|configure|start|offline|stop|status|model-status|dialog-review|login|trust|forget-browsers|chat|ask|doctor|smoke|backup|restore|test|remote-on|remote-off|listener-on|listener-station|listener-off|offline-import|cpu-check|web-check|memory-check|work-check|vision-check|github-on|github-off|links-on|links-off|host|web-reload) ;;
-  *) echo "B1-Home: ./b1 install | setup | tuya-install | tuya-on | tuya-off | cinema-install | cinema-plex ID | cinema-nas ID | cinema-discover | cinema-tv ID | cinema-on | cinema-off | cinema-token ID | cinema-check | valetudo-install | valetudo-add KENNUNG | valetudo-remove KENNUNG | valetudo-signal KENNUNG | valetudo-test | offline-valetudo | offline-devices --valetudo | valetudo-off | configure | start | offline | stop | status | model-status | dialog-review | model-compare {selftest|info|schnell|analyse} [RUNDEN] | model-link | model-add NAME PROFIL GGUF SHA256 | model-remove NAME | terminal-flash PORT PAKET | world-install | terminals-install | terminals-off | offline-terminals | offline-cameras-terminals | offline-devices-terminals | offline-devices-cameras-terminals | nodes-scan | nodes-install | nodes-wifi | offline-devices | offline-devices-cameras | nodes-usb /dev/ttyUSB0 | nodes-detach | nodes-off | web | web-terminals | trust | forget-browsers | login | chat | ask 'Frage' | doctor | smoke | cpu-check | web-check | memory-check | work-check | vision-check | github-on | github-off | links-on | links-off | host ID | web-reload | speakers-install | voices-install | cameras-install | cameras-test | cameras-on | cameras-off | offline-cameras | backup | restore ID | backup-recover ID | update-backup ZIEL | update-check ID | update-compare ID | update-config ID | update-list | update-recover ID | test | browser-test | offline-import | remote-on | remote-off | listener-on | listener-station | listener-off"; exit 0 ;;
+  *) echo "B1-Home: ./b1 install | setup | tuya-install | tuya-on | tuya-off | cinema-install | cinema-plex ID | cinema-nas ID | cinema-discover | cinema-tv ID | cinema-on | cinema-off | cinema-token ID | cinema-check | valetudo-install | valetudo-add KENNUNG | valetudo-remove KENNUNG | valetudo-signal KENNUNG | valetudo-test | offline-valetudo | offline-devices --valetudo | valetudo-off | configure | start | offline | stop | status | model-status | dialog-review | model-compare {selftest|info|schnell|analyse} [RUNDEN] | model-link | model-add NAME PROFIL GGUF SHA256 | model-remove NAME | terminal-flash PORT PAKET | world-install | terminals-install | terminals-off | offline-terminals | offline-cameras-terminals | offline-devices-terminals | offline-devices-cameras-terminals | nodes-scan | nodes-install | nodes-wifi | nodes-lan | gateway-install | gateway-setup IP | gateway-on | gateway-start | gateway-list | gateway-join {0|60|120} | gateway-stop | gateway-off | offline-devices | offline-devices-cameras | nodes-usb /dev/ttyUSB0 | nodes-detach | nodes-off | web | web-terminals | trust | forget-browsers | login | chat | ask 'Frage' | doctor | smoke | cpu-check | web-check | memory-check | work-check | vision-check | github-on | github-off | links-on | links-off | host ID | web-reload | speakers-install | voices-install | cameras-install | cameras-test | cameras-on | cameras-off | offline-cameras | backup | restore ID | backup-recover ID | update-backup ZIEL | update-check ID | update-compare ID | update-config ID | update-list | update-recover ID | test | browser-test | offline-import | remote-on | remote-off | listener-on | listener-station | listener-off"; exit 0 ;;
 esac
 export B1_UID="$(id -u)" B1_GID="$(id -g)"
 export B1_ENDPOINT_MODE=local B1_ALLOW_REMOTE=false
@@ -134,7 +135,7 @@ if ! test -s .local/vault/master; then
     fi
   done
   if test "$sealed" = 1 || test -f .local/vault/initialized || test -n "$(find .local/backups \( -name secrets.sqlite -o -path '*/updates/u*.sqlite' \) -print -quit)"; then
-    case "$action" in stop|tuya-off|valetudo-off|terminals-off|nodes-off|nodes-detach|cameras-off|remote-off|github-off|links-off|status) ;; *) echo "Tresorschlüssel .local/vault/master aus separater Sicherung wiederherstellen." >&2; exit 1 ;; esac
+    case "$action" in stop|gateway-stop|gateway-off|tuya-off|valetudo-off|terminals-off|nodes-off|nodes-detach|cameras-off|remote-off|github-off|links-off|status) ;; *) echo "Tresorschlüssel .local/vault/master aus separater Sicherung wiederherstellen." >&2; exit 1 ;; esac
   else
     od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > ".local/vault/master.$$"
     test "$(wc -c < ".local/vault/master.$$")" -eq 64
@@ -261,8 +262,22 @@ fi
 export B1_TUYA_ONLINE=false
 B1_TUYA_BLE=${B1_TUYA_BLE:-$(read_value B1_TUYA_BLE)}
 export B1_TUYA_BLE=${B1_TUYA_BLE:-false}
+gateway_compose() {
+  docker compose -p b1-tuya -f tuya.yaml -f gateway.yaml "$@"
+}
 tuya_compose() {
-  docker compose -p b1-tuya -f tuya.yaml "$@"
+  if test -f .local/gateway/enabled; then
+    gateway_compose "$@"
+  else
+    docker compose -p b1-tuya -f tuya.yaml "$@"
+  fi
+}
+gateway_config() {
+  gateway_compose --profile setup run --rm --no-deps --pull never znp-setup app.nodes.znp "$@"
+}
+gateway_check() {
+  gateway_compose run --rm --no-deps --pull never --entrypoint python gateway -c 'from app.tuya.gateway import Gateway,config; Gateway(config(), cloud=True, ble=True)' || return 1
+  gateway_config refresh
 }
 tuya_down() {
   if test -f .local/tuya/active; then
@@ -273,6 +288,10 @@ tuya_down() {
 }
 tuya_start() {
   test -f .local/tuya/enabled && test "$B1_ADAPTERS_ENABLED" = true || return 0
+  if test -f .local/gateway/enabled && ! gateway_check; then
+    echo "Gateway-Zuordnung ungültig. B1 startet ohne Tuya und Zigbee2MQTT." >&2
+    return 0
+  fi
   set -- gateway
   if test "$B1_TUYA_BLE" = true; then
     if test -S /run/dbus/system_bus_socket; then set -- "$@" bluez; else export B1_TUYA_BLE=false; fi
@@ -778,6 +797,42 @@ PYTOKEN
     cinema_down
     rm -f .local/cinema.enabled
     echo "Mediendienst gestoppt. Bisheriges Startprofil für die geänderte Anzeige neu starten." ;;
+  gateway-install)
+    compose build web
+    node_compose build bus build
+    tuya_compose build gateway
+    gateway_compose --profile radio pull zigbee2mqtt ;;
+  gateway-setup|gateway-on)
+    test ! -L .local/gateway
+    mkdir -p .local/gateway
+    chmod 700 .local/gateway
+    if test "$action" = gateway-setup; then
+      test "$#" -eq 2 || { echo "Reservierte private IPv4-Adresse des ESP angeben." >&2; exit 1; }
+      gateway_config setup "$2"
+    fi
+    test -f .local/gateway/configured
+    gateway_check
+    touch .local/gateway/enabled
+    echo "Lokaler Zigbee-Broker eingerichtet. Tuya mit ./b1 tuya-on aktivieren und im Geräteprofil neu starten." ;;
+  gateway-off)
+    if test -f .local/gateway/enabled; then
+      test ! -f .local/tuya/active || { echo "Zuerst ./b1 tuya-off ausführen. Dies beendet auch den Tuya-Dienst." >&2; exit 1; }
+      rm -f .local/gateway/enabled
+    fi ;;
+  gateway-start|gateway-stop|gateway-join|gateway-list)
+    test -f .local/gateway/enabled && test -f .local/tuya/active || { echo "Gateway mit Tuya im Geräteprofil starten." >&2; exit 1; }
+    case "$action" in
+      gateway-start)
+        test -f .local/nodes.active || { echo "Geräteprofil inaktiv." >&2; exit 1; }
+        gateway_compose --profile radio up -d --no-build --pull never --no-deps zigbee2mqtt
+        echo "Start angefordert. TCP-Verbindung im Gerätebereich und ./b1 gateway-list prüfen." ;;
+      gateway-stop) gateway_compose --profile radio stop zigbee2mqtt ;;
+      gateway-join)
+        test "$#" -eq 2 || exit 2
+        case "$2" in 0|60|120) ;; *) echo "0, 60 oder 120 Sekunden angeben." >&2; exit 2 ;; esac
+        gateway_compose --profile setup run --rm --no-deps --pull never znp-operator app.nodes.znp join "$2" ;;
+      gateway-list) gateway_compose --profile setup run --rm --no-deps --pull never znp-operator app.nodes.znp list ;;
+    esac ;;
   tuya-install)
     compose build web
     tuya_compose build gateway ;;
@@ -820,11 +875,16 @@ PYTOKEN
   nodes-install)
     compose build web
     node_compose build bus build ;;
-  nodes-wifi)
+  nodes-wifi|nodes-lan)
     node_address
     node_dirs
     node_key_check
-    node_compose --profile setup run --rm --no-deps --pull never wifi ;;
+    if test "$action" = nodes-lan; then
+      node_compose --profile setup run --rm --no-deps --pull never wifi app.nodes.vault lan
+      touch .local/nodes/wireless/lan.ready
+    else
+      node_compose --profile setup run --rm --no-deps --pull never wifi
+    fi ;;
   nodes-usb)
     test "$#" -eq 2 || { echo "Genau einen Anschluss angeben." >&2; exit 1; }
     node_attach "$2" ;;

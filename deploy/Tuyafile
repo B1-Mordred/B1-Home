@@ -7,7 +7,7 @@ RUN python -m pip install --no-cache-dir --only-binary=:all: \
     aiohttp==3.14.5 tinytuya==1.22.1 aiomqtt==2.5.1 paho-mqtt==2.2.0 \
     tuya-ble==0.1.0 pycryptodome==4.8.1 bleak==3.1.0 bleak-retry-connector==4.7.1
 COPY app/__init__.py ./app/
-COPY app/nodes/__init__.py app/nodes/rpc.py app/nodes/catalog.py app/nodes/telemetry.py app/nodes/zigbee.py ./app/nodes/
+COPY app/nodes/__init__.py app/nodes/rpc.py app/nodes/catalog.py app/nodes/telemetry.py app/nodes/zigbee.py app/nodes/znp.py ./app/nodes/
 COPY app/shelly/__init__.py app/shelly/protocol.py ./app/shelly/
 COPY app/tuya ./app/tuya
 USER 65532:65532
