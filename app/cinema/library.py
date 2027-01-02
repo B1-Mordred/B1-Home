@@ -561,7 +561,9 @@ class Plex:
                 protocol="http",
                 location="wan",
                 session=sid,
-                hasMDE=1,
+                # Ask Plex to evaluate our profile. A client-side MDE request can
+                # return only mdeDecisionCode instead of the server decisions below.
+                hasMDE=0,
                 **{
                     "X-Plex-Client-Profile-Name": "Generic",
                     "X-Plex-Client-Profile-Extra": (
@@ -585,7 +587,7 @@ class Plex:
         if general == 1000 and direct in (None, 1000):
             return
         codes = f"Gesamt {general}" + (f", Original {direct}" if direct is not None else "")
-        if general == 1001 and decision("transcodeDecisionCode") == 1000:
+        if general == 1001 and decision("transcodeDecisionCode") in (1000, 1001):
             reason = "Plex erlaubt die Serverumwandlung. B1 benötigt das Original auch für „Kompatibel“."
         elif general == 1000:
             reason = "Plex erlaubt die Wiedergabe, aber kein Original für B1. Andere Fassung prüfen."

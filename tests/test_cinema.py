@@ -408,8 +408,14 @@ class CameraFree(unittest.IsolatedAsyncioTestCase):
             ({"generalDecisionCode": "1000", "directPlayDecisionCode": 3001}, "Original 3001"),
             ({"generalDecisionCode": 1001, "directPlayDecisionCode": 3000,
               "transcodeDecisionCode": "1000"}, "Serverumwandlung"),
+            ({"generalDecisionCode": 1001, "directPlayDecisionCode": 3000,
+              "transcodeDecisionCode": 1001}, "Serverumwandlung"),
+            ({"generalDecisionCode": 1001, "directPlayDecisionCode": 3000,
+              "transcodeDecisionCode": 4005}, "gibt das Original"),
             ({"generalDecisionCode": 2000}, "Gesamt 2000"),
             ({"generalDecisionCode": "1001", "directPlayDecisionCode": "3000"}, "Gesamt 1001"),
+            ({"mdeDecisionCode": 1000}, "keine eindeutige"),
+            ({"mdeDecisionCode": 1000, "generalDecisionCode": 2000}, "Gesamt 2000"),
             ({}, "keine eindeutige"),
             ({"generalDecisionCode": 1000, "directPlayDecisionCode": None}, "keine eindeutige"),
             ({"generalDecisionCode": "privat"}, "keine eindeutige"),
@@ -427,8 +433,13 @@ class CameraFree(unittest.IsolatedAsyncioTestCase):
                     self.assertFalse(g.sessions)
         for response in ({"generalDecisionCode": 1000},
                          {"generalDecisionCode": "1000", "directPlayDecisionCode": 1000}):
-            api.api = AsyncMock(return_value=response)
-            await api.permit(row, "session")
+            for mode in ("original", "copy", "convert"):
+                with self.subTest(response=response, mode=mode):
+                    api.api = AsyncMock(return_value=response)
+                    session = await g.prepare(P, "", api, row, tv, {"mode": mode})
+                    self.assertEqual(session.mode, mode)
+                    api.api.assert_awaited_once()
+                    self.assertEqual(api.api.await_args.args[1]["hasMDE"], 0)
 
     async def test_plex_pages_detail_decision_timeline(self):
         src = SOURCE | {"type": "plex", "url": "https://plex.example.org:32400"}
@@ -2274,7 +2285,10 @@ class Connections(unittest.IsolatedAsyncioTestCase):
             elif req.path == "/library/sections/1/all":
                 data = {"Metadata": [VIDEO]}
             elif req.path == "/video/:/transcode/universal/decision":
-                data = {"generalDecisionCode": 1000}
+                if req.query.get("hasMDE") == "1":
+                    data = {"mdeDecisionCode": 1000}
+                else:
+                    data = {"generalDecisionCode": 1000, "directPlayDecisionCode": 1000}
             elif req.path == "/:/timeline":
                 return web.Response()
             else:
@@ -2295,6 +2309,11 @@ class Connections(unittest.IsolatedAsyncioTestCase):
                 await api.permit(row, "session")
                 await api.report(row, "session", "paused", 18000)
         self.assertTrue(all(token == "only-a-test" and "X-Plex-Token" not in q for _, q, token in calls))
+        (decision,) = [q for path, q, _ in calls if path == "/video/:/transcode/universal/decision"]
+        self.assertEqual(decision["hasMDE"], "0")
+        self.assertEqual(decision["directPlay"], "1")
+        self.assertEqual(decision["path"], "/library/metadata/" + VIDEO["ratingKey"])
+        self.assertEqual(decision["X-Plex-Client-Profile-Name"], "Generic")
         self.assertEqual(calls[-1][1]["state"], "paused")
         self.assertEqual(calls[-1][1]["time"], "18000")
 
