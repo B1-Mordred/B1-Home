@@ -5,13 +5,15 @@ import json
 import os
 import sys
 from pathlib import Path
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from . import rpc
 
 KEYS = Path("/device-keys")
 
 
 def cipher(kind):
+    # Protocol checks in the web image never open the device key store.
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
     return AESGCM((KEYS / kind).read_bytes())
 
 
