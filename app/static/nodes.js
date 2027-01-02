@@ -133,9 +133,13 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
       empty("irKey","irVoice","irStatus");
       $("irPanel").open=!!ir;
     }
-    if(!ir)return;
+    if(!ir){
+      empty("irKey");$("irSend").disabled=true;$("irDelete").hidden=true;
+      return;
+    }
     const ready=d.state==="Bereit"&&d.sample&&d.cap>=3;
-    options("irKey",ir.keys.map(k=>[k.id,k.remote+" · "+k.button+" · "+k.khz+" kHz"]));
+    // A refresh must never substitute a different command for a removed key.
+    options("irKey",[["","Taste auswählen"],...ir.keys.map(k=>[k.id,k.remote+" · "+k.button+" · "+k.khz+" kHz"])]);
     const key=ir.keys.find(k=>k.id===val("irKey"));
     $("irSend").disabled=!ready||!key?.control||learning;
     $("irDelete").hidden=!ir.manage||!key;
@@ -172,6 +176,9 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
       $("nodeSet").title=d.control?"":deviceAccess.controlHint("den Ausgang",d.cap,3);
       $("nodeRule").disabled=busy||!d.canArm;
       $("nodeRule").title=d.canArm?"":"Für Regeln sind eine Automatikfreigabe und mindestens Stufe 3 erforderlich.";
+    }else if(selected){
+      selected="";
+      infrared(null,true);
     }
     version();draw();live();
   }

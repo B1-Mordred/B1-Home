@@ -80,6 +80,50 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
         await page.wait_for_selector(f'#desk[open][data-section="{section}"]')
         await expect(page.locator("#desk")).not_to_have_attribute("aria-busy", "true")
 
+    async def test_ir_selection_survives_reorder_but_not_removal(self):
+        desk = self.front.desk
+        desk.nodes.enabled = True
+        state = desk.nodes.state
+
+        def hub(suffix):
+            keys = [dict(id=letter, button=button, remote="Test", khz=38, control=True)
+                    for letter, button in (("a", "Lauter"), ("b", "Leiser"))]
+            return dict(device="esp-00010203040" + suffix, name="Hub " + suffix, room="Labor",
+                        level=0, cap=3, state="Bereit", spec=dict(parts=["ir"]), plan="IR",
+                        versions=[], proposals={}, suggestions={}, alerts=[], stats=dict(warn=[]),
+                        sample=dict(values={}, levels={}, version="test"), age=0,
+                        infrared=dict(ref=suffix, keys=keys, manage=True))
+
+        first, second = hub("1"), hub("2")
+        devices = [first, second]
+        self.enterContext(patch.object(desk.nodes, "state", lambda *a, **k: dict(state(*a, **k), devices=devices)))
+        async with self.manual_admin(width=390) as (page, _):
+            await page.click("#work")
+            await page.click("#nodesNav")
+            key, send = page.locator("#irKey"), page.locator("#irSend")
+            await expect(key).to_be_visible()
+            await key.select_option("a")
+            await expect(send).to_be_enabled()
+            keys = first["infrared"]["keys"]
+            keys.reverse()
+            await page.evaluate("window.reloadDevicePanels()")
+            await expect(key.locator("option").last).to_have_attribute("value", "a")
+            await expect(key).to_have_value("a")
+            await expect(send).to_be_enabled()
+            keys.pop()
+            await page.evaluate("window.reloadDevicePanels()")
+            await expect(key.locator('option[value="a"]')).to_have_count(0)
+            await expect(send).to_be_disabled()
+            await expect(key).to_have_value("")
+            await expect(page.locator("#irDelete")).to_be_hidden()
+            await key.select_option("b")
+            await expect(send).to_be_enabled()
+            devices.pop(0)
+            await page.evaluate("window.reloadDevicePanels()")
+            await expect(page.locator("#nodeSelect")).to_have_value(second["device"])
+            await expect(send).to_be_disabled()
+            await expect(key).to_have_value("")
+
     async def test_unavailable_admin_never_suggests_raising_autonomy(self):
         async with self.manual_admin(width=390) as (page, _):
             await page.click("#manageOpen")
