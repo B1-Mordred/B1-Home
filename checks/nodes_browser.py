@@ -1361,6 +1361,9 @@ class Browser(baseline.Browser):
                     paths = ["shelly","tuya","vacuum","wled","esp","ir","gateway","adapter",
                              "house","camera","media","home","station","terminal","directory"]
                     await expect(page.locator("#guideLinks [data-path]")).to_have_count(len(paths))
+                    # The picker replaces the matching form shortcuts while it is open.
+                    await expect(page.locator("#desk .guideEntry:visible")).to_have_count(0)
+                    await expect(page.get_by_role("button", name="Sauger mit MQTT-Zugang")).to_have_count(1)
                     for route in paths:
                         await expect(page.locator(f'#guideLinks [data-path="{route}"]')).to_be_visible()
                     # Model an unavailable service at the selector. No selection alone may run a check.
@@ -1409,6 +1412,7 @@ class Browser(baseline.Browser):
                     await page.press("#guideCancel","Enter")
                     await expect(page.locator("#setupGuide")).to_be_hidden()
                     await expect(page.locator("#guideStart")).to_be_focused()
+                    await expect(page.locator('#desk .guideEntry[data-setup="vacuum"]')).to_be_visible()
                     await page.evaluate("""() => {
                       const g=window.setupGuide;
                       // The LAN name never substitutes for the confirmed board identity.

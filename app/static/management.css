@@ -157,6 +157,7 @@
   align-items:stretch
 }
 #setupGuide[data-path="choose"] #guideLinks button{text-align:left}
+#desk:has(#setupGuide[data-path="choose"]) .guideEntry{display:none}
 .guideEntry{margin:8px 8px 8px 0;color:var(--a);overflow-wrap:anywhere}
 #setupGuide button,#guideStart,.guideEntry{min-height:44px;max-width:100%;white-space:normal}
 #guidePosition,#guideMessage,#guideReceipt{color:var(--a)}
