@@ -378,6 +378,7 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
     if(!model?.enabled)return;
     const hub=model.devices.find(d=>d.infrared?.ref===row.id);
     if(row.managed&&!hub)return;
+    window.setupGuide.leave();
     if(hub){
       set("nodeSelect",hub.device);selectDevice();
     }

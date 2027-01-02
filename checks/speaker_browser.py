@@ -1444,7 +1444,13 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
     async def test_admin_resumes_wled_setup_at_zero(self):
         await self.check_shelly(system=False, resume=True)
 
-    async def check_shelly(self, *, system, leave=False, replace=False, resume=False):
+    async def test_setup_wipes_draft_when_opening_ir_hub(self):
+        await self.check_shelly(system=True, switch="IR Mate")
+
+    async def test_setup_wipes_draft_when_opening_zigbee_gateway(self):
+        await self.check_shelly(system=True, switch="ZNP")
+
+    async def check_shelly(self, *, system, leave=False, replace=False, resume=False, switch=None):
         import time
         from app.discovery.lan import key
         from app.nodes import rpc
@@ -1460,9 +1466,9 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
         desk.discovery.path = Path(self.temp.name) / "devices.json"
         dev = key("shelly", digest("shellyplugmg3-112233445566.local."))
 
-        def announce():
+        def announce(*extra):
             rpc.save(desk.discovery.path, dict(at=time.monotonic(), status="ready", items=[
-                dict(kind="shelly", id=dev, via="mDNS", profiles=["Shelly"], visual="plugm")]))
+                dict(kind="shelly", id=dev, via="mDNS", profiles=["Shelly"], visual="plugm"), *extra]))
 
         announce()
         calls, errors, external = [], [], []
@@ -1552,6 +1558,18 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(calls)
                 await expect(page.locator("#guidePosition")).to_contain_text("3 von 4")
                 await page.fill("#shPassword", "synthetic")
+                if switch:
+                    announce(dict(kind="esp", id=key("esp", "000102030405"), via="mDNS · " + switch))
+                    await page.evaluate("window.reloadDevicePanels()")
+                    hub = switch == "IR Mate"
+                    label = ("IR-Hub" if hub else "JARVIS-Gateway") + " einrichten"
+                    await page.get_by_role("button", name=label, exact=True).click()
+                    await expect(page.locator("#nodeIRExample" if hub else "#nodeGateway")).to_be_focused()
+                    self.assertFalse(await page.input_value("#shPassword"))
+                    await expect(page.locator("#setupGuide")).to_be_hidden()
+                    self.assertEqual(desk.policy.view(p), policy)
+                    self.assertFalse(calls or errors or external)
+                    return
                 if replace:
                     # Another client removes this device and saves a different one.
                     second = key("shelly", digest("shellyplugmg3-112233445599.local."))
