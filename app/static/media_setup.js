@@ -81,21 +81,21 @@ window.mediaSetup=(()=>{
     show("Wiedergabegerät auswählen","01   /   Suchen");
     say("Lokale Geräte werden geprüft …");
     body.append(line(back(),button("Manuell hinzufügen",()=>editor({group:"targets",type:"dlna"}))));
-    const {devices,discoveryStatus}=await action("discover");
-    if(!devices.length){
+    const {devices:rows,discoveryStatus}=await action("discover");
+    if(!rows.length){
       const reason={disabled:"LAN-Erkennung deaktiviert.",locked:"Freigabe für das Geräteverzeichnis fehlt.",
         waiting:"Noch keine Meldung vom Suchdienst.",stale:"Die letzte Suchrunde ist veraltet.",
         partial:"Suchrunde unvollständig.",interface:"Keine passende LAN-Schnittstelle.",error:"Suchdienst nicht verfügbar."};
       say(reason[discoveryStatus]||(model.discovery?"Keine neuen Empfänger gemeldet. Gerät einschalten und nach der nächsten Suchrunde erneut prüfen.":"Geräteverzeichnis und Freigabe prüfen oder Gerät manuell hinzufügen."));
     }else{
       say("Wähle das Gerät, das du selbst verbinden möchtest.");
-      for(const row of devices){
+      for(const row of rows){
         const b=option(row.display||row.name,[row.room,row.manufacturer,row.model,types[row.type],row.note].filter(Boolean).join(" · "),
           ()=>editor({...row,group:"targets"}),"receiver");
         body.append(b);
       }
       if(ref){
-        const matches=devices.filter(row=>row.ref===ref);
+        const matches=rows.filter(row=>row.ref===ref);
         if(matches.length===1)return editor({...matches[0],group:"targets"});
         if(matches.length>1){
           say("Mehrere passende Einträge. Vergleiche Gerät und Anschluss und wähle selbst aus.");
@@ -105,7 +105,7 @@ window.mediaSetup=(()=>{
         say("Gerät bereits registriert oder nicht mehr verfügbar. Bitte prüfe die Übersicht.");
       }
     }
-    body.append(button("Erneut prüfen",()=>devices()));
+    body.append(button("Erneut prüfen",()=>devices(ref)));
   }
   function nas(){
     show("NAS-Freigabe wählen","01   /   Bibliothek");

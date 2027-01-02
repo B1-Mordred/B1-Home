@@ -392,6 +392,10 @@ window.setupGuide=(()=>{
     sensorVersion(digest){
       if(step?.kind==="adapter"&&step.done&&step.digest!==digest)reset();
     },
+    loadingHome(){
+      if(step?.kind==="home"&&step.done)start("home");
+      return track("home");
+    },
     homeList(count){
       if(!count){message.textContent="Keine Geräte freigegeben. Entitäten prüfen und erneut laden.";return;}
       complete("homeSection","Geräteliste geladen","Wähle die freigegebene Entität und prüfe den Status. Bisher wurde keine Aktion am Gerät ausgelöst.","entity");

@@ -1264,9 +1264,13 @@ class Browser(baseline.Browser):
                         await page.click("#deskClose")
                 # A second pairing of an existing device writes a binding even without editing its name.
                 writes = []
+                found = dict(type="samsung", name="Testgerät", ref="tv", ticket="synthetic")
+                replies = [[], [found], [found, dict(found, name="Zweites Gerät")], [found]]
 
                 async def television(route):
                     action = route.request.post_data_json["action"]
+                    if action == "discover":
+                        return await route.fulfill(json={"devices":replies.pop(0), "discoveryStatus":"ready"})
                     if action == "pair":
                         writes.append(action)
                     fixtures = {"unlock":{"grant":"synthetic"},"lock":{},
@@ -1292,6 +1296,18 @@ class Browser(baseline.Browser):
                 await expect(page.locator("#mwClose")).to_have_text("Schließen")
                 await page.click("#mwClose")
                 self.assertEqual(await page.evaluate("window.refreshed"), 1)
+                for ref in [None,"tv"]:
+                    await page.evaluate('ref=>mediaSetup.open("Allgemein","devices",ref)',ref)
+                    await page.fill("#mwCode", "synthetic")
+                    await page.press("#mwCode", "Enter")
+                    await expect(page.locator("#mwBody [data-kind=receiver]")).to_have_count(2 if ref else 0)
+                    await page.get_by_role("button", name="Erneut prüfen", exact=True).click()
+                    if ref:
+                        await expect(page.locator("#mwName")).to_have_value("Testgerät")
+                    else:
+                        await expect(page.locator("#mwBody [data-kind=receiver]")).to_have_count(1)
+                    await page.click("#mwClose")
+                self.assertFalse(replies)
                 self.assertEqual(writes, ["pair"])
                 assert not errors, errors
             finally:
@@ -1332,9 +1348,9 @@ class Browser(baseline.Browser):
                     req = route.request
                     if req.method == "POST" and req.post_data_json.get("action") == "operate":
                         reads.append(req.post_data_json.get("kind"))
-                        if len(reads) % 3 == 1:
+                        if len(reads) % 5 == 1:
                             return await route.fulfill(status=503, json={"error":"Lokaler Dienst nicht erreichbar"})
-                        return await route.fulfill(json={"entities":["light.test"] if len(reads) % 3 == 0 else []})
+                        return await route.fulfill(json={"entities":["light.test"] if len(reads) % 5 in (0,3) else []})
                     await route.continue_()
 
                 await page.route("**/api/desk", entities)
@@ -1384,6 +1400,12 @@ class Browser(baseline.Browser):
                     await page.click("#loadEntities")
                     await expect(page.locator("#guideTitle")).to_contain_text("Geräteliste geladen")
                     await expect(page.locator("#entity")).to_have_value("light.test")
+                    await page.click("#loadEntities")
+                    await expect(page.locator("#entity option")).to_have_count(0)
+                    await expect(page.locator("#guidePosition")).to_contain_text("2 von")
+                    await expect(page.locator("#guideMessage")).to_contain_text("Keine Geräte")
+                    await page.click("#loadEntities")
+                    await expect(page.locator("#guideTitle")).to_contain_text("Geräteliste geladen")
                     await page.press("#guideCancel","Enter")
                     await expect(page.locator("#setupGuide")).to_be_hidden()
                     await expect(page.locator("#guideStart")).to_be_focused()
@@ -1405,7 +1427,7 @@ class Browser(baseline.Browser):
                         g.reset();
                       }
                     }""")
-                self.assertEqual(reads, ["options"]*6)
+                self.assertEqual(reads, ["options"]*10)
                 # Small synthetic device adapters drive the same handlers as the real panels.
                 for width in [360,1280]:
                     await page.set_viewport_size({"width":width,"height":840})
