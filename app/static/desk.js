@@ -628,7 +628,9 @@
     refresh();
     await reload();
     if(mark!==epoch||!state?.deviceAdmin?.system)return;
-    $("deviceAdminList").hidden?$("deviceAdminLock").focus():$("deviceAdminList").focus();
+    if(!window.setupGuide.manualActive()){
+      $("deviceAdminList").hidden?$("deviceAdminLock").focus():$("deviceAdminList").focus();
+    }
     return "Systemadministrator aktiv. Die KI-Rechte bleiben unverändert.";
   });
   $("deviceAdminProfile").onclick=()=>{
@@ -673,7 +675,9 @@
     refresh();
     await reload();
     if(mark!==epoch||!state?.deviceAdmin?.active)return;
-    $("deviceAdminList").hidden?$("deviceAdminLock").focus():$("deviceAdminList").focus();
+    if(!window.setupGuide.manualActive()){
+      $("deviceAdminList").hidden?$("deviceAdminLock").focus():$("deviceAdminList").focus();
+    }
     return "Systemadministrator aktiv. Die KI-Rechte bleiben unverändert.";
   });
   async function endAdmin(){

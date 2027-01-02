@@ -1441,7 +1441,10 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
     async def test_setup_stops_at_changed_shelly_selection_after_save(self):
         await self.check_shelly(system=True, replace=True)
 
-    async def check_shelly(self, *, system, leave=False, replace=False):
+    async def test_admin_resumes_wled_setup_at_zero(self):
+        await self.check_shelly(system=False, resume=True)
+
+    async def check_shelly(self, *, system, leave=False, replace=False, resume=False):
         import time
         from app.discovery.lan import key
         from app.nodes import rpc
@@ -1451,6 +1454,8 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
         ident = None if system else self.register(rights=[])
         self.cap(0)
         policy = desk.policy.view(p)
+        if resume:
+            desk.wled.enabled = True
         desk.discovery.enabled = desk.adapters.enabled = desk.nodes.enabled = True
         desk.discovery.path = Path(self.temp.name) / "devices.json"
         dev = key("shelly", digest("shellyplugmg3-112233445566.local."))
@@ -1502,10 +1507,18 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                 await route.click()
                 if not system:
                     await expect(page.locator("#deviceAdminPin")).to_be_focused()
+                    if resume:
+                        await page.get_by_role("button", name="WLED-Leuchte", exact=True).click()
+                        await expect(page.locator("#deviceAdminPin")).to_be_focused()
                     self.assertFalse(await page.is_visible("#shOn"))
                     await page.fill("#deviceAdminPin", pin)
                     await page.press("#deviceAdminPin", "Enter")
                 await expect(page.locator("#deviceAdminState")).to_contain_text("Aktiv bis")
+                if resume:
+                    await expect(page.locator("#wledKey")).to_be_focused(timeout=2200)
+                    self.assertEqual(desk.policy.view(p), policy)
+                    self.assertFalse(calls or errors or external)
+                    return
                 self.assertEqual(await page.input_value("#deviceAdminPin"), "")
                 self.assertTrue(await page.evaluate("()=>deviceAdmin.scrollWidth<=deviceAdmin.clientWidth+1"))
                 self.assertFalse(await page.evaluate("""p=>[location.href,document.body.innerText,

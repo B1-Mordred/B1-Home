@@ -118,7 +118,7 @@ window.wledUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty})=>
   }
   function render(s){
     if(!s.wled?.enabled||scope!==s.project)reset();
-    if(!s.wled?.enabled)return;
+    if(!s.wled?.enabled){window.setupGuide.forget("wled");return;}
     model=s.wled;scope=s.project;version++;
     const d=model.discovery||{},candidates=d.candidates||[];
     options("wledCandidate",candidates.map(r=>[r.device,r.device+" · "+r.pixels+" Pixel"+(r.blocked?" · entfernt":"")]));
@@ -134,6 +134,7 @@ window.wledUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty})=>
     $("wledGroups").hidden=!model.groups?.length;
     options("wledGroup",(model.groups||[]).map(name=>[name,name]));
     options("wledDevice",model.devices.map(r=>[r.device,[r.name,r.room,r.changed?"Gerät prüfen":r.device].filter(Boolean).join(" · ")]));
+    window.setupGuide.deviceSelection("wled",device());
     select();
   }
   function requiredNumber(id){

@@ -181,6 +181,10 @@ window.setupGuide=(()=>{
       project=state.project;epoch=state.policy.epoch;allowed=next;
       if(step?.kind==="choose")choose();
     },
+    manualActive(){
+      return area()==="nodes"&&(step?.kind==="wled"||step?.kind==="vacuum")&&!step.done&&
+        document.activeElement===$(step.kind==="wled"?"wledKey":"vacId");
+    },
     rendered(){
       if(allowed&&step?.resume&&area()==="nodes")manual(step.resume);
     },

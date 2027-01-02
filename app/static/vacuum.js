@@ -492,7 +492,10 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
     if(changed||!canSetup||!s.vacuum?.enabled)closeGuide();
     if(changed)$("vacId").value="";
     model=s.vacuum;scope=s.project;floor=s.nodes.rooms;
-    if(!model?.enabled){leave();empty("vacSelect");return;}
+    if(!model?.enabled){
+      window.setupGuide.forget("vacuum");window.setupGuide.forget("valetudo");
+      leave();empty("vacSelect");return;
+    }
     if(changed||!$("vacDays").childElementCount){
       options("vacCap",["0 · Aus","1 · Lesen und simulieren","2 · Einrichten","3 · Einzeln bestätigen","4 · Automatische Regeln"].map((text,i)=>[i,text]));
       $("vacFrom").value="09:00";$("vacTo").value="17:00";$("vacMinutes").value=60;
@@ -503,6 +506,7 @@ window.vacuumUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty,r
     }
     options("vacRoom",floor.map(r=>[r.name,r.name]));
     options("vacSelect",model.devices.map(r=>[r.device,r.device]));
+    window.setupGuide.deviceSelection("vacuum",dev());
     $("vacPairBox").open=!model.devices.length;
     select();
   }
