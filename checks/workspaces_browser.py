@@ -352,18 +352,38 @@ class Browser(baseline.Browser):
                 await page.close()
                 page = await browser.new_page(reduced_motion="reduce", viewport=dict(width=390, height=844))
                 page.set_default_timeout(8500)
+                # Control the status poll in this page only. An unrelated later poll
+                # must neither supersede our read nor repair a missing update.
+                await page.add_init_script("""{
+                    const repeat = window.setInterval.bind(window);
+                    window.setInterval = (fn, delay, ...args) => {
+                        if (fn === window.refresh && delay === 6000) {
+                            window.testStatusPoll = fn;
+                            window.setInterval = repeat;
+                            return 0;
+                        }
+                        return repeat(fn, delay, ...args);
+                    };
+                }""")
                 await page.goto(str(self.site.make_url("/")))
+                self.assertTrue(await page.evaluate("window.testStatusPoll === refresh"))
                 await page.fill("#code", code)
                 await page.click("#login button")
                 await page.click("#manageOpen")
                 await page.click('[data-route="@learning"]')
+                await page.evaluate("refresh()")
                 await expect(page.locator("#learnState")).to_contain_text("1 Beitrag")
+                await expect(page.locator("#learnGlobal")).to_contain_text("Systemweit eingeschaltet")
                 for session in self.front.sessions.values():
                     device_admin.end(session)
                 with desk.db:
                     desk.db.execute("UPDATE dialog_master SET enabled=0 WHERE id=1")
-                await page.evaluate("refresh()")
-                self.assertIn("Pausiert", await page.text_content("#learnGlobal"))
+                # Trigger overlapping reads deliberately. Only the newest reply may render.
+                state = await page.evaluate("""async () => {
+                    await Promise.all([refresh(), window.testStatusPoll()]);
+                    return $("learnGlobal").textContent;
+                }""")
+                self.assertIn("Pausiert", state)
                 self.assertNotIn("1 Beitrag", await page.text_content("#learningInfo"))
                 self.assertTrue(await page.evaluate("$('learningAck').hidden && $('learnSystem').hidden"))
                 self.assertEqual(desk.policy.view("Allgemein"), limits)
