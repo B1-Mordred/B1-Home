@@ -15,6 +15,7 @@ import test_wled as base
 from device_grants import allow
 from zeroconf import ServiceInfo, ServiceStateChange
 
+from app.discovery import lan
 from app.nodes import discovery, rpc
 from app.wled import gateway, mdns
 
@@ -171,6 +172,7 @@ class Discovery(unittest.IsolatedAsyncioTestCase):
             found = self.l.state(P)["discovery"]
             self.assertFalse(found["automatic"])
             self.assertEqual([r["device"] for r in found["candidates"]], [DEV])
+            self.assertEqual(found["candidates"][0]["catalogId"], lan.key("wled", MAC))
             self.d.automation = False
             marker.unlink()
             await self.discovery.refresh()
@@ -257,6 +259,7 @@ class Discovery(unittest.IsolatedAsyncioTestCase):
         await self.discovery.refresh()
         self.assertFalse(self.l.rows(P))
         self.assertTrue(self.l.state(P)["discovery"]["candidates"][0]["blocked"])
+        self.assertIsNone(self.l.state(P)["discovery"]["candidates"][0]["catalogId"])
         await self.confirm(await self.req("pair", device=DEV, name="regal"))
         self.assertEqual(self.l.get(P, DEV)["name"], "regal")
         self.assertFalse(self.sim.writes)

@@ -52,6 +52,7 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
     return {quiet:[start,end],maximum,linger};
   }
   function reset(global=false){
+    window.setupGuide.forget("camera");
     stamp++;
     const open=visible;
     visible=false;clearTimeout(timer);
@@ -100,7 +101,7 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
   function armed(value){
     set("roomGrant",!value);set("roomSelect",value&&inventory?.devices.length>0);
     clearTimeout(timer);
-    if(value)timer=setTimeout(()=>{armed(false);show("Für weitere Kameras erneut freigeben.");},180000);
+    if(value)timer=setTimeout(()=>{armed(false);window.setupGuide.forget("camera");show("Für weitere Kameras erneut freigeben.");},180000);
   }
   async function enter(){
     if(!policy||visible||document.hidden||$("cameraArea").hidden)return;
@@ -134,7 +135,10 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
     };
   }
   window.addEventListener("b1-voice-mode",rights);
-  $("roomDevice").onchange=select;
+  $("roomDevice").onchange=()=>{
+    window.setupGuide.deviceSelection("camera",val("roomDevice"));
+    select();
+  };
   $("roomCap").onchange=rights;
   click("roomUnlock",async mark=>{
     const code=val("roomCode");$("roomCode").value="";
@@ -142,8 +146,9 @@ window.roomsUI=({panel,levels,options,val,confirmAction,project})=>{
     if(valid(mark)){armed(true);show("Drei Minuten für die Auswahl. Jede Verbindung endet nach spätestens 15 Minuten.");}
   });
   click("roomProbe",async mark=>{
-    const id=val("roomDevice");show("Prüfe "+camera(id)+" ohne Wiedergabe …","loading");
-    const result=await post("probe",{id});if(!valid(mark))return;
+    const id=val("roomDevice"),guided=window.setupGuide.track("camera",id);show("Prüfe "+camera(id)+" ohne Wiedergabe …","loading");
+    const result=await post("probe",{id});if(!valid(mark)||id!==val("roomDevice"))return;
+    if(guided()&&!$("roomSelect").hidden)window.setupGuide.cameraChecked(id,camera(id));
     const offered=result.tracks?["video","listen","talk"].map(k=>labels[k]+(result.tracks[k]?" angeboten":" fehlt")).join(" · "):
       "RTSP nicht bestätigt";
     const details=(result.channels||[]).map(c=>[

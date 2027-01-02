@@ -29,7 +29,7 @@ window.houseUI=({panel,sendAction,confirmAction,bind,action,reload,val,options,g
     $("haValue").value="50";$("haAt").value="21:00";$("haStart").value=$("haEnd").value="00:00";
   }
   async function send(verb,value={}){
-    const p=project,mark=simulation;
+    const p=project,mark=simulation,guided=window.setupGuide.track("house");
     let result=await sendAction("house",{verb,value});
     if(result.token){
       $("stepUp").hidden=false;$("extraCode").value="";
@@ -51,7 +51,10 @@ window.houseUI=({panel,sendAction,confirmAction,bind,action,reload,val,options,g
       if(verb==="rule"){$("haEditor").open=false;$("haPreview").textContent="";}
       await reload();
     }
-    if(p===project)$("haMessage").textContent=result.text;
+    if(p===project){
+      $("haMessage").textContent=result.text;
+      if(guided()&&root.open)window.setupGuide.houseChecked(verb);
+    }
     return result.text;
   }
   function map(){

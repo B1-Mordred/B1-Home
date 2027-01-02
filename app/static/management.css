@@ -152,7 +152,13 @@
 #setupGuide p,#guideReceipt{line-height:1.45;margin:.6em 0}
 #setupGuide progress{flex:1;min-width:50px;height:7px;accent-color:var(--a)}
 #setupGuide .row{flex-wrap:wrap;gap:8px}
-#setupGuide button,#guideStart{min-height:44px;max-width:100%;white-space:normal}
+#setupGuide[data-path="choose"] #guideLinks{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));
+  align-items:stretch
+}
+#setupGuide[data-path="choose"] #guideLinks button{text-align:left}
+.guideEntry{margin:8px 8px 8px 0;color:var(--a);overflow-wrap:anywhere}
+#setupGuide button,#guideStart,.guideEntry{min-height:44px;max-width:100%;white-space:normal}
 #guidePosition,#guideMessage,#guideReceipt{color:var(--a)}
 #guideReceipt:empty,#guideMessage:empty{display:none}
 #guideLinks{margin-block:12px}

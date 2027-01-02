@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-from playwright.async_api import async_playwright
+from playwright.async_api import async_playwright, expect
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / folder) for folder in (".", "tests")]
 import test_cameras as fixture
@@ -259,7 +259,13 @@ class Browser(fixture.RoomRig, unittest.IsolatedAsyncioTestCase):
                 await page.fill("#code", secret("login"))
                 await page.click("#login button")
                 await page.click("#work")
-                await page.click("#roomNav")
+                await page.click("#nodesNav")
+                await page.click("#guideStart")
+                await page.click('#guideLinks [data-path="camera"]')
+                await expect(page.locator("#guideTitle")).to_contain_text("Kanal prüfen")
+                await page.click("#guideBack")
+                await expect(page.locator("#guidePosition")).to_contain_text("1 von")
+                await page.click('#guideLinks [data-path="camera"]')
                 await page.fill("#roomCode", secret("login"))
                 await page.click("#roomUnlock")
                 names = await page.locator("#roomDevice option").all_text_contents()
@@ -271,7 +277,10 @@ class Browser(fixture.RoomRig, unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(names[n-1], expected)
                     await page.select_option("#roomDevice", device)
                     self.assertTrue(await page.locator("#desk").evaluate("e => e.scrollWidth<=e.clientWidth+1"))
+                    await page.click('[data-setup="camera"]')
+                    await expect(page.locator("#guideTitle")).to_contain_text("Kanal prüfen")
                     await page.click("#roomProbe")
+                    await expect(page.locator("#guideTitle")).to_contain_text("Kanal geprüft · " + expected)
                     await page.wait_for_selector(f'#roomStatus:has-text("{expected}"):has-text("Bildquelle 2")')
                     info = await page.text_content("#roomStatus")
                     self.assertIn("sub · Bildquelle 1", info)
@@ -293,6 +302,7 @@ class Browser(fixture.RoomRig, unittest.IsolatedAsyncioTestCase):
                 await page.click("#roomPrivacy")
                 await page.wait_for_selector('#roomStatus:has-text("Alle Kameras")')
                 self.assertEqual(await page.locator("#roomCards canvas").count(), 0)
+                await expect(page.locator("#setupGuide")).to_be_hidden()
                 self.assertFalse(self.rooms.live or self.rooms.arms or self.rooms.tickets)
                 self.assertFalse(errors, errors)
             finally:

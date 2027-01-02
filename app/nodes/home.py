@@ -709,7 +709,7 @@ class Home:
             s["nodeProbe"] = dict(device=device, board=board, expires=time.monotonic() + 300)
             return dict(
                 text=title + " · " + device + " · Boardvariante prüfen, 5 Minuten gültig",
-                probe=dict(device=device, board=board),
+                probe=dict(device=device, board=board, catalogId=c.digest(["esp", device.removeprefix("esp-")])),
             )
         with self.db:
             if op in ("room", "dropRoom"):

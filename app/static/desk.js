@@ -318,6 +318,7 @@
       // Validation can open the section containing the field that needs correction.
       if(ctrl===token&&!token.superseded&&(token.feedbackSection===sectionVersion||
           (e.field instanceof HTMLElement&&panel.contains(e.field)&&e.field.getClientRects().length))){
+        window.setupGuide.failed(trigger);
         if(retainNotice&&lessonHint)msg.textContent=lessonHint+" Aktualisierung fehlgeschlagen. Bitte Projekt neu laden.";
         else info(e.name==="AbortError"?"Abgebrochen":e.message,true,e.field||trigger);
       }
@@ -987,10 +988,13 @@
   const house=window.houseUI({panel,sendAction,confirmAction,bind,action,reload,val,options,gallery});
   const vacuum=window.vacuumUI({panel,sendAction,confirmAction,bind,options,reload,val,empty,run,download});
   const directory=window.discoveryUI({shelly,tuya,panel,sendAction,confirmAction,bind,whenIdle,reload,val,gallery,robots:vacuum.discovered,
-    setupRobot:vacuum.setupRobot,openIR:row=>nodes.openIR(row),
+    setupRobot:vacuum.setupRobot,openIR:row=>nodes.openIR(row),openLight:id=>wled.openLight(id),
     changed:()=>{nodes.refreshPins();house.refreshPins();floor.refreshDevices();apartment.refreshDevices();}});
   const wled=window.wledUI({panel,sendAction,confirmAction,bind,options,reload,val,empty});
   const nodes=window.nodeUI({panel,vacuum,sendAction,confirmAction,action,bind,options,block,reload,val,empty,levels,run,gallery});
+  window.setupGuide.mount({
+    clearProbe:nodes.clearProbe,search:directory.search,channels:directory.channels,sensor:directory.sensor
+  });
   const partner=window.partnerUI({panel,sendAction,confirmAction,action,bind,options,block,reload,val,empty,show,levels,run,
     getModel:()=>studio.capture(),load:rows=>extra.loadSteps(rows),onTab:id=>{
       if(id==="labOverview"&&panel.dataset.section==="partner"&&state)studio.enter(state);

@@ -1,5 +1,5 @@
 "use strict";
-window.discoveryUI=({shelly,tuya,panel,sendAction,confirmAction,bind,whenIdle,reload,val,gallery,robots=()=>{},setupRobot,openIR,changed=()=>{}})=>{
+window.discoveryUI=({shelly,tuya,panel,sendAction,confirmAction,bind,whenIdle,reload,val,gallery,robots=()=>{},setupRobot,openIR,openLight,changed=()=>{}})=>{
   const status={waiting:"Warte auf erste Meldung",ready:"Suche aktiv",partial:"Ein Suchdienst ist ausgefallen",
     interface:"Keine passende LAN-Schnittstelle",error:"Suchdienst prüfen",stale:"Keine aktuelle Netzwerkmeldung"};
   let power=null;
@@ -21,13 +21,14 @@ window.discoveryUI=({shelly,tuya,panel,sendAction,confirmAction,bind,whenIdle,re
     clearTimeout(waitTimer);
     const row=sensor();
     $("adapterSelection").hidden=!row;
-    if(!row){text("adapterInfo","");text("adapterResult","");text("adapterVersion","");return;}
+    if(!row){window.setupGuide.sensorVersion("");text("adapterInfo","");text("adapterResult","");text("adapterVersion","");return;}
     const old=change?"":val("adapterVersion");
     const versions=lab.versions.filter(r=>row.versions.includes(r.digest));
     const choice=versions.find(r=>r.digest===old)||versions.find(r=>r.digest===row.current)||versions[0];
     const select=$("adapterVersion");
     select.replaceChildren(...versions.map(r=>new Option("V"+r.revision+" · "+r.origin+" · "+r.passed+" Tests",r.digest)));
     if(choice)select.value=choice.digest;
+    window.setupGuide.sensorVersion(choice?.digest);
     select.disabled=!choice;
     const remaining=Math.max(0,Math.ceil(((row.retryMs||0)-(performance.now()-labAt))/1000));
     const mayRead=Boolean(row.saved&&(lab.manual||lab.level>=3)&&choice&&!remaining);
@@ -72,10 +73,12 @@ window.discoveryUI=({shelly,tuya,panel,sendAction,confirmAction,bind,whenIdle,re
       body.textContent=["GET "+r.path,...r.mapping,"Prüfsumme "+r.digest.slice(0,12)].join(" · ");
       section.append(heading,body);list.append(section);
     }
+    window.setupGuide.deviceSelection("adapter",sensor()?.id||"");
     showSensor(prev?.id!==sensor()?.id||prev?.current!==sensor()?.current);
   }
   async function adapter(verb,monitor=false,permanent=false,device=""){
     const row=sensor(),project=scope;
+    const guided=window.setupGuide.track("adapter",row?.id);
     async function request(action,data){
       try{return await sendAction(action,data);}
       catch(error){
@@ -93,15 +96,21 @@ window.discoveryUI=({shelly,tuya,panel,sendAction,confirmAction,bind,whenIdle,re
     let ok,code;
     try{ok=await confirmAction(preview.preview);code=val("extraCode");}
     finally{$("stepUp").hidden=true;$("extraCode").value="";}
-    if(!ok||!panel.open||scope!==project){
+    if(!ok||!panel.open||scope!==project||verb==="trial"&&
+       (sensor()?.id!==value.device||val("adapterVersion")!==value.digest)){
       if(panel.open&&scope===project)await sendAction("discard");
       return "Verworfen.";
     }
     const result=await request("confirm",{token:preview.token,code});
     if(verb==="import")$("adapterDoc").value="";
-    await reload();return result.text;
+    await reload();
+    if(verb==="trial"&&!monitor&&guided()&&scope===project&&sensor()?.id===value.device&&val("adapterVersion")===value.digest)
+      window.setupGuide.sensorChecked(value.device,value.digest);
+    return result.text;
   }
-  $("adapterDevice").onchange=()=>showSensor(true);
+  $("adapterDevice").onchange=()=>{
+    window.setupGuide.deviceSelection("adapter",sensor()?.id||"");showSensor(true);
+  };
   $("adapterVersion").onchange=()=>showSensor();
   $("adapterExample").onclick=()=>{
     if(!val("adapterDoc").trim())$("adapterDoc").value=JSON.stringify({
@@ -123,6 +132,8 @@ window.discoveryUI=({shelly,tuya,panel,sendAction,confirmAction,bind,whenIdle,re
   function clearAdapterGuide(){
     window.setupGuide.forget("shelly");
     window.setupGuide.forget("tuya");
+    window.setupGuide.forget("adapter");
+    window.setupGuide.forget("directory");
   }
   function reset(){
     clearAdapterGuide();
@@ -172,6 +183,14 @@ window.discoveryUI=({shelly,tuya,panel,sendAction,confirmAction,bind,whenIdle,re
       if(r.kind==="esp"&&["IR-Hub","JARVIS-Gateway"].includes(r.title)&&openIR&&!$("nodeSetup").hidden){
         action(r.managed?"Fernbedienungen":r.title+" einrichten").onclick=()=>openIR(r);
       }
+      if(r.kind==="wled"&&r.unassigned&&r.online&&openLight)
+        action("Leuchte zuordnen").onclick=()=>openLight(r.id);
+      if(r.kind==="camera"&&r.online)
+        action("Kanal prüfen").onclick=()=>window.setupGuide.start("camera");
+      if(r.kind==="terminal"&&r.online)
+        action("Zur Kopplung").onclick=()=>window.setupGuide.start("terminal");
+      if(r.saved&&r.online&&lab?.devices.some(d=>d.id===r.id))
+        action("Sensor prüfen").onclick=()=>window.setupGuide.start("adapter",r);
       if(r.driver&&r.saved&&r.online){
         const read=action("Status lesen");
         whenIdle(read,async()=>{
@@ -218,7 +237,7 @@ window.discoveryUI=({shelly,tuya,panel,sendAction,confirmAction,bind,whenIdle,re
         const smart=r.kind==="tuya";
         action(smart?"Tuya":"Shelly").onclick=()=>{
           window.setupGuide.reset();
-          (smart?tuya:shelly).open(r.id);
+          channels(r.kind,r.id);
         };
         const unit=power?.[r.kind]?.units?.[r.id];
         if(unit){
@@ -247,15 +266,16 @@ window.discoveryUI=({shelly,tuya,panel,sendAction,confirmAction,bind,whenIdle,re
           window.setupGuide.reset();
           selected=r.id;$("discoveryName").value=r.name;$("discoveryRoom").value=r.room;$("discoveryNote").value=r.note||"";
           visualChoice(r);show();
-          if(direct&&!r.saved)window.setupGuide.found(r,()=>{
+          if(!r.saved&&(!["shelly","tuya"].includes(r.kind)||direct))window.setupGuide.found(r,()=>{
             if(selected===r.id){selected="";show();}
-          });
+          },true);
           $("discoveryName").focus();
         };
       }
       list.append(item);
     }
     const r=current();
+    window.setupGuide.directoryRows(model.devices);
     if(selected&&!r){
       window.setupGuide.missing("shelly",selected);
       window.setupGuide.missing("tuya",selected);
@@ -333,6 +353,9 @@ window.discoveryUI=({shelly,tuya,panel,sendAction,confirmAction,bind,whenIdle,re
       const adapter=row.kind==="tuya"?tuya:shelly;
       adapter.open(row.id);
       if(model.devices.some(d=>d.id===row.id&&d.saved))window.setupGuide.mapped(row,adapter.wipe);
+    }else if(verb==="save"&&!row.saved&&scope===project&&panel.open){
+      const stored=model?.devices.find(d=>d.id===row.id&&d.saved);
+      if(stored)window.setupGuide.directorySaved(stored);
     }
     return out.text;
   }
@@ -366,7 +389,23 @@ window.discoveryUI=({shelly,tuya,panel,sendAction,confirmAction,bind,whenIdle,re
       }
     }finally{reading=false;}
   },6000);
-  return {render,reset};
+  function search(term){
+    if(!model||current())return;
+    $("discoverySearch").value=term;$("discoveryFilter").value="all";show();
+  }
+  function channels(kind,id){
+    const adapter=kind==="tuya"?tuya:shelly;
+    const key=id||val(kind==="tuya"?"tyDevice":"shDevice");
+    const row=model?.devices.find(r=>r.id===key&&r.kind===kind&&r.saved);
+    if(!row)return;
+    adapter.open(key);
+    window.setupGuide.mapped(row,adapter.wipe,true);
+  }
+  function selectSensor(id){
+    if(!lab?.devices.some(d=>d.id===id&&d.saved))return false;
+    $("adapterDevice").value=id;showSensor(true);return true;
+  }
+  return {render,reset,search,channels,sensor:selectSensor};
 };
 
 // A single, non-modal notification, shared across tabs through the project's acknowledgement.

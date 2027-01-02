@@ -7,6 +7,7 @@ window.mediaSetup=(()=>{
   const say=text=>status.textContent=text;
   function show(title,stage){
     body.replaceChildren();say("");dialog.scrollTop=0;
+    $("mwClose").textContent=dirty?"Schließen":"Abbrechen";
     $("mwTrail").textContent="MEDIATHEK   /   "+scope+"   /   "+stage;
     $("mwTitle").textContent=title;
   }
@@ -44,7 +45,14 @@ window.mediaSetup=(()=>{
     if(mark!==page||!dialog.open)throw new DOMException("Abgebrochen","AbortError");
     return r;
   }
-  const action=(action,args={})=>send("setup",{grant,action,args});
+  function action(action,args={}){
+    // After submission a close cannot cancel the write, even if the answer is still in flight.
+    if(["catalog","register","rights","remove","pair"].includes(action)){
+      dirty=true;
+      $("mwClose").textContent="Schließen";
+    }
+    return send("setup",{grant,action,args});
+  }
   async function home(next,ref){
     say("Lokale Einrichtung wird geladen …");
     model=await action("overview");
@@ -87,8 +95,13 @@ window.mediaSetup=(()=>{
         body.append(b);
       }
       if(ref){
-        const match=devices.find(row=>row.ref===ref);
-        if(match)return editor({...match,group:"targets"});
+        const matches=devices.filter(row=>row.ref===ref);
+        if(matches.length===1)return editor({...matches[0],group:"targets"});
+        if(matches.length>1){
+          say("Mehrere passende Einträge. Vergleiche Gerät und Anschluss und wähle selbst aus.");
+          body.append(button("Erneut prüfen",()=>devices(ref)));
+          return;
+        }
         say("Gerät bereits registriert oder nicht mehr verfügbar. Bitte prüfe die Übersicht.");
       }
     }
@@ -215,16 +228,16 @@ window.mediaSetup=(()=>{
         Object.assign(values,{note:note.value.trim(),ip:ip.value.trim(),autoWake:wake.checked,client:client.value.trim(),uuid:uuid.value.trim(),sha256:pin.value.trim()});
       }
       const result=await action(edit?"rights":"register",values);
-      dirty=true;
       if(device){chosen=row.id||result.id;return test({...values,id:chosen},!edit);}
       await home();say("Quelle gespeichert. Die Mediathek übernimmt die neue Auswahl.");
     });
     const controls=line(back(),save);
+    if(device&&!edit)controls.prepend(button("Zurück zu Geräten",()=>devices()));
     if(device&&edit)controls.append(button("Verbindungsoptionen",()=>test(row,false)));
     if(edit&&row.editable)controls.append(button("Entfernen",()=>{
       show("Verbindung entfernen?","Bestätigung");
       body.append(node("p",row.name+" wird aus der Mediathek entfernt. Die Dateien auf der Quelle bleiben erhalten."),
-        line(back(),button("Jetzt entfernen",async()=>{await action("remove",{id:row.id,group:row.group});dirty=true;await home();})));
+        line(back(),button("Jetzt entfernen",async()=>{await action("remove",{id:row.id,group:row.group});await home();})));
     }));
     form.append(controls);body.append(form);
   }
@@ -234,7 +247,11 @@ window.mediaSetup=(()=>{
       say(key==="pair"?"Bitte jetzt am Samsung-TV bestätigen …":"Fähigkeiten werden geprüft …");
       return (await action(key,{id:row.id})).text;
     };
-    const probe=async()=>say(await command("probe"));
+    const probe=async()=>{
+      const reply=await command("probe");
+      say(reply);
+      $("mwTrail").textContent="MEDIATHEK   /   "+scope+"   /   Prüfergebnis";
+    };
     const pairNow=async()=>{
       say(await command("pair"));
       controls.querySelectorAll("[data-test-media]").forEach(b=>b.remove());

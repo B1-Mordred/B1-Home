@@ -190,6 +190,7 @@ class Onboarding:
                 choices.append(
                     {
                         "device": entry["device"],
+                        "catalogId": None if blocked else lan.key("wled", b["mac"]),
                         "pixels": b["pixels"],
                         "white": b["white"],
                         "blocked": blocked,

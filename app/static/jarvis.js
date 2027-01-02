@@ -467,8 +467,10 @@ window.jarvisUI=({draftField,panel,levels,sendAction,confirmAction,action,bind,o
   bind("requestHost",()=>apply("host",{verb:val("hostVerb"),service:editor()?"editor":val("hostService"),
     prompt:$("hostText").disabled?"":val("hostText")}));
   bind("loadEntities",async()=>{
+    const guided=window.setupGuide.track("home");
     const opts=await ask("options");
     options("entity",opts.entities.map(x=>[x,x]));pro.homeControls();
+    if(guided())window.setupGuide.homeList(opts.entities.length);
   });
   bind("applyHome",()=>apply("light",{entity:val("entity"),state:val("homeState"),
     levelValue:val("homeState")==="level"?Number(val("levelValue")||50):null}));

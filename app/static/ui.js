@@ -711,7 +711,7 @@ function openSetting(target){
     });
     return;
   }
-  if(["speech","diagnostics","profiles","rights","deviceCode"].includes(target.topic)){
+  if(["speech","diagnostics","profiles","rights","deviceCode","stations"].includes(target.topic)){
     window.voiceUI.showSetting(target,focus);return;
   }
   const work=new Map([["models","power"],["learning","power"],["system","power"],

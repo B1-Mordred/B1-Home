@@ -1485,6 +1485,25 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
     async def test_setup_stops_at_changed_shelly_selection_after_save(self):
         await self.check_shelly(system=True, replace=True)
 
+    async def test_station_guide_reviews_inputs_without_arming(self):
+        self.front.cache = (float("inf"), dict(voice=True, fast=True, quality=False, hermes=False))
+        async with self.manual_admin(level=4) as (page, _):
+            for width in [360,1280]:
+                await page.set_viewport_size({"width":width,"height":840})
+                await page.click("#work")
+                await page.click("#nodesNav")
+                await page.click("#guideStart")
+                await page.click('#guideLinks [data-path="station"]')
+                await expect(page.locator("#voiceStations > summary")).to_be_focused()
+                await expect(page.locator("#stationConsent")).not_to_be_checked()
+                await expect(page.locator("#stationResume")).not_to_be_checked()
+                await page.click("#stationGuideBack")
+                await expect(page.locator("#voicePanel")).to_be_hidden()
+                await expect(page.locator("#guideTitle")).to_be_focused()
+                await page.click("#guideCancel")
+                await page.click("#deskClose")
+                await expect(page.locator("#desk")).to_be_hidden()
+
     async def test_admin_resumes_wled_setup_at_zero(self):
         await self.check_shelly(system=False, resume=True)
 
@@ -1610,6 +1629,9 @@ class Browser(fixture.Rig, unittest.IsolatedAsyncioTestCase):
                     await page.get_by_role("button", name=label, exact=True).click()
                     await expect(page.locator("#nodeIRExample" if hub else "#nodeGateway")).to_be_focused()
                     self.assertFalse(await page.input_value("#shPassword"))
+                    await expect(page.locator("#setupGuide")).to_have_attribute("data-path", "ir" if hub else "gateway")
+                    await expect(page.locator("#guideTitle")).not_to_contain_text("Tisch")
+                    await page.press("#guideCancel", "Enter")
                     await expect(page.locator("#setupGuide")).to_be_hidden()
                     self.assertEqual(desk.policy.view(p), policy)
                     self.assertFalse(calls or errors or external)

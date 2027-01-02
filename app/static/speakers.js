@@ -114,6 +114,7 @@ window.voiceUI=(()=>{
     $("voiceHints").textContent=$("voiceBreakdown").textContent="";
     $("voiceRights").replaceChildren();available={};terminalRevision="";requiredLevel={};needs={};notice("");
     $("stationChannels").replaceChildren();$("voiceStations").open=false;
+    $("stationGuideBack").hidden=true;$("stationGuideBack").onclick=null;
     $("stationConsent").checked=$("stationResume").checked=false;
     $("stationState").textContent="";
   }
@@ -647,6 +648,18 @@ window.voiceUI=(()=>{
     run(async mark=>{
       const people=await load(mark);
       if(!people||!valid(mark)||challenge||target.project!==scope)return;
+      if(target.topic==="stations"){
+        $("stationGuideBack").hidden=false;
+        $("stationGuideBack").onclick=()=>{
+          if(busyUI||target.project!==scope||!panel.open)return;
+          panel.close();
+          window.goWorkspace("nodes",false,p=>{
+            if(p===target.project){window.setupGuide.choose();$("guideTitle").focus();}
+          });
+        };
+        $("voiceStations").open=true;
+        focus($("voiceStations").querySelector("summary"));return;
+      }
       if(target.topic==="deviceCode"){
         const codes=$("voicePeople").querySelectorAll(".voicePin");
         if(!codes.length){

@@ -1,6 +1,6 @@
 # B1-Home · JARVIS
 
-**[Verwaltung](docs/VERWALTUNG.md)** führt direkt zu System, Lernmodus, Geräten, Inventar und persönlichen Rechten. Du kannst Einstellungen suchen und für jede Freigabe den Geltungsbereich prüfen.
+**[Verwaltung](docs/VERWALTUNG.md)** führt direkt zu System, Lernmodus, Geräten, Inventar und persönlichen Rechten. Du kannst Einstellungen suchen und für jede Freigabe den Geltungsbereich prüfen. Der [Geräteassistent](docs/VERWALTUNG.md#einrichtungswege-und-prüfnachweise) zeigt je Gerät den passenden Weg bis zur Prüfung.
 
 **Wer sich lokal mit dem B1-Anmeldecode anmeldet, ist im bestätigten Tab Systemadministrator.** Dieselben manuellen Rechte erhält ein bestätigtes persönliches Adminprofil der Stufe 4 unter **[Verwaltung → Adminzugang](docs/VERWALTUNG.md#adminzugang)** mit seiner achtstelligen PIN. Das gilt auch für bereits eingerichtete Adminprofile. Beide können im gewählten Projekt alle Bereiche öffnen, Nutzerrechte verwalten, Geräte einrichten und bedienen sowie den Lernmodus für ganz B1 steuern. Die Projektstufe kann dabei auf 0 bleiben.
 

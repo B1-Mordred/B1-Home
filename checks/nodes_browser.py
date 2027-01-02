@@ -1238,6 +1238,10 @@ class Browser(baseline.Browser):
                         await page.click("#mwBody [data-kind=devices]")
                         await page.click('#mwBody button:has-text("Manuell hinzufügen")')
                         await page.wait_for_selector("#mwRoom")
+                        await page.fill("#mwName", "Noch nicht gespeichert")
+                        await page.get_by_role("button", name="Zurück zu Geräten", exact=True).click()
+                        await page.click('#mwBody button:has-text("Manuell hinzufügen")')
+                        await expect(page.locator("#mwName")).to_have_value("")
                     else:
                         assert await page.is_hidden("#mwCode")
                         assert "Mediathek" in await page.inner_text("#mwStatus")
@@ -1245,7 +1249,267 @@ class Browser(baseline.Browser):
                     await page.click("#mwClose")
                     if cap:
                         await page.click("#cinemaClose")
+                    if n == 4 and cap:
+                        await page.click("#work")
+                        await page.click("#nodesNav")
+                        await page.click("#guideStart")
+                        await page.click('#guideLinks [data-path="media"]')
+                        await page.fill("#mwCode", integration.secret("login"))
+                        await page.press("#mwCode", "Enter")
+                        await page.click('#mwBody button:has-text("Manuell hinzufügen")')
+                        await expect(page.locator("#mwRoom")).to_be_visible()
+                        await page.click("#mwClose")
+                        await expect(page.locator("#guideTitle")).to_contain_text("Welches Gerät")
+                        await page.click("#guideCancel")
+                        await page.click("#deskClose")
+                # A second pairing of an existing device writes a binding even without editing its name.
+                writes = []
+
+                async def television(route):
+                    action = route.request.post_data_json["action"]
+                    if action == "pair":
+                        writes.append(action)
+                    fixtures = {"unlock":{"grant":"synthetic"},"lock":{},
+                                "overview":{"profiles":[],"entries":[dict(group="targets",type="samsung",
+                                    id="oldtv",name="TV",room="Test",editable=True)]},
+                                "probe":{"text":"Geprüft"},"pair":{"text":"Gekoppelt"}}
+                    await route.fulfill(json=fixtures[action])
+
+                await page.route("**/api/cinema", television)
+                await page.evaluate("""() => {
+                  window.refreshed=0;
+                  mediaSetup.open("Allgemein",null,null,async()=>{window.refreshed++;});
+                }""")
+                await page.fill("#mwCode", "synthetic")
+                await page.press("#mwCode", "Enter")
+                await page.click("#mwBody [data-kind=oldtv]")
+                await page.click('#mwBody button:has-text("Verbindungsoptionen")')
+                await page.click('#mwBody button:has-text("Fähigkeiten prüfen")')
+                await expect(page.locator("#mwStatus")).to_have_text("Geprüft")
+                await expect(page.locator("#mwClose")).to_have_text("Abbrechen")
+                await page.click('#mwBody button:has-text("TV koppeln")')
+                await expect(page.locator("#mwStatus")).to_have_text("Gekoppelt")
+                await expect(page.locator("#mwClose")).to_have_text("Schließen")
+                await page.click("#mwClose")
+                self.assertEqual(await page.evaluate("window.refreshed"), 1)
+                self.assertEqual(writes, ["pair"])
                 assert not errors, errors
+            finally:
+                await browser.close()
+
+    async def test_device_guide_paths(self):
+        """Check navigation at both sizes, including interrupted and stale replies."""
+        self.enterContext(patch.dict(os.environ, {"B1_CONNECT_ENABLED":"true"}))
+        desk = self.front.desk
+        desk.set_policy("Allgemein", 4, dict(nodes=3, home=3, adapters=3, house=3,
+                                             rules=3, cameras=3, world=3))
+        desk.nodes.enabled = desk.discovery.enabled = desk.adapters.enabled = True
+        desk.wled.enabled = desk.vacuum.enabled = True
+        desk.discovery.path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "services.json"
+        from app.nodes import rpc
+        rpc.save(desk.discovery.path, dict(at=time.monotonic(), status="ready", items=[]))
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True, executable_path=os.getenv("CHROMIUM"),
+                args=["--disable-dev-shm-usage","--disable-gpu","--disable-background-networking"])
+            try:
+                page = await browser.new_page()
+                errors, external = [], []
+                origin = str(self.site.make_url("/"))
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                page.on("request", lambda r: external.append(True)
+                        if r.url.startswith("http") and not r.url.startswith(origin) else None)
+                page.set_default_timeout(5000)
+                await page.goto(origin)
+                await page.fill("#code", integration.secret("login"))
+                await page.click("#login button")
+                await page.click("#work")
+                await page.click("#nodesNav")
+                await page.wait_for_selector("#guideStart")
+                await page.wait_for_selector("#deskReload:not([aria-disabled])")
+                reads = []
+
+                async def entities(route):
+                    req = route.request
+                    if req.method == "POST" and req.post_data_json.get("action") == "operate":
+                        reads.append(req.post_data_json.get("kind"))
+                        if len(reads) % 3 == 1:
+                            return await route.fulfill(status=503, json={"error":"Lokaler Dienst nicht erreichbar"})
+                        return await route.fulfill(json={"entities":["light.test"] if len(reads) % 3 == 0 else []})
+                    await route.continue_()
+
+                await page.route("**/api/desk", entities)
+                for width in [360,1280]:
+                    await page.set_viewport_size({"width":width,"height":840})
+                    await page.press("#guideStart", "Enter")
+                    await expect(page.locator("#guideTitle")).to_be_focused()
+                    paths = ["shelly","tuya","vacuum","wled","esp","ir","gateway","adapter",
+                             "house","camera","media","home","station","terminal","directory"]
+                    await expect(page.locator("#guideLinks [data-path]")).to_have_count(len(paths))
+                    for route in paths:
+                        await expect(page.locator(f'#guideLinks [data-path="{route}"]')).to_be_visible()
+                    # Model an unavailable service at the selector. No selection alone may run a check.
+                    await page.evaluate("""() => {
+                      const g=window.setupGuide;
+                      const routes={esp:"nodeSetup",ir:"nodeSetup",gateway:"nodeSetup",
+                        vacuum:"vacId",wled:"wledKey",house:"house",camera:"roomNav",
+                        adapter:"adapterPanel",media:"mediaConnect",home:"homeSection",
+                        station:"voiceOpen",terminal:"worldNav",directory:"discoveryPanel",
+                        shelly:"discoveryPanel",tuya:"discoveryPanel"};
+                      for(const [kind,id] of Object.entries(routes)){
+                        const anchor=$(id),hidden=anchor.hidden;
+                        anchor.hidden=true;
+                        g.start(kind);
+                        const again=$("guideLinks").querySelector("button");
+                        if(!again?.textContent.includes("erneut prüfen"))throw Error("Fehlender Wiederanlauf "+kind);
+                        again.click();
+                        if($("guideProgress").value!==2||!$("guideHint").textContent)throw Error(kind);
+                        anchor.hidden=hidden;
+                        $("guideBack").click();
+                        if($("guideProgress").value!==1)throw Error("Zurück "+kind);
+                      }
+                    }""")
+                    for route in ["esp","ir","gateway","house","adapter","shelly","tuya","directory"]:
+                        await page.press(f'#guideLinks [data-path="{route}"]', "Enter")
+                        await expect(page.locator("#guidePosition")).to_contain_text("2 von")
+                        self.assertTrue(await page.locator("#setupGuide").evaluate(
+                            "e=>e.clientWidth>0 && e.scrollWidth<=e.clientWidth+1"))
+                        await page.press("#guideBack","Enter")
+                        await expect(page.locator("#guideTitle")).to_be_focused()
+                    await page.click('#guideLinks [data-path="home"]')
+                    await expect(page.locator("#guideTitle")).to_contain_text("Freigegebene Geräte ansehen")
+                    await page.click("#loadEntities")
+                    await expect(page.locator("#guideMessage")).to_contain_text("Schritt offen")
+                    await page.click("#loadEntities")
+                    await expect(page.locator("#guideMessage")).to_contain_text("Keine Geräte")
+                    await page.click("#loadEntities")
+                    await expect(page.locator("#guideTitle")).to_contain_text("Geräteliste geladen")
+                    await expect(page.locator("#entity")).to_have_value("light.test")
+                    await page.press("#guideCancel","Enter")
+                    await expect(page.locator("#setupGuide")).to_be_hidden()
+                    await expect(page.locator("#guideStart")).to_be_focused()
+                    await page.evaluate("""() => {
+                      const g=window.setupGuide;
+                      // The LAN name never substitutes for the confirmed board identity.
+                      for(const kind of ["ir","gateway"]){
+                        g.start(kind,{id:"first"});
+                        if(g.prepared("esp-000102030405","other"))throw Error("fremder Chip");
+                        if(!guideMessage.textContent.includes("nicht zum LAN-Fund"))throw Error("Chip-Hinweis fehlt");
+                        if(!g.prepared("esp-000102030405","first"))throw Error("passender Chip fehlt");
+                        let refused=false;
+                        try{g.nodeGuard("esp-000102030405",{parts:[]});}catch{refused=true;}
+                        if(!refused)throw Error("abweichendes Profil");
+                        g.nodeDraft("esp-000102030405");
+                        if(guideProgress.value!==4)throw Error("Plan fehlt");
+                        g.lostProbe();
+                        if(!guideMessage.textContent.includes("abgelaufen"))throw Error("Ablauf übersehen");
+                        g.reset();
+                      }
+                    }""")
+                self.assertEqual(reads, ["options"]*6)
+                # Small synthetic device adapters drive the same handlers as the real panels.
+                for width in [360,1280]:
+                    await page.set_viewport_size({"width":width,"height":840})
+                    failures = await page.evaluate("""async () => {
+                      const g=window.setupGuide,failures=[],handlers={},calls=[];
+                      const check=(ok,msg)=>{if(!ok)failures.push(msg);};
+                      const panel={open:true,dataset:{}};
+                      const stub={
+                        panel,bind:(id,fn)=>handlers[id]=fn,val:id=>$(id).value,
+                        confirmAction:async()=>true,empty:(...names)=>names.forEach(id=>$(id).replaceChildren()),
+                        options:(id,rows)=>$(id).replaceChildren(...rows.map(([k,v])=>new Option(v,k))),
+                        reload:async()=>{},sendAction:async (op,q)=>{
+                          calls.push(op);return {text:"Probe",preview:"Test",token:"test"};
+                        }
+                      };
+                      const project="Allgemein";
+                      g.setContext({project,policy:{epoch:13},deviceAdmin:{active:true},initiative:{}});
+                      let reloading=async()=>{};
+                      const lamps=window.wledUI({...stub,reload:()=>reloading()});
+                      const found={catalogId:"ref",device:"neue",pixels:3,blocked:false};
+                      const old={name:"Alt",device:"bisher",pixels:4,slots:2,rgb:true,scenes:[],maximum:60};
+                      const lights=(candidates,devices=[old])=>lamps.render({project,wled:{
+                        enabled:true,level:3,devices,discovery:{candidates}}});
+                      for(const entry of [()=>lamps.openLight("ref"),()=>$("wledChoose").click()]){
+                        lights([found]);entry();
+                        check($("wledKey").value==="neue","Fundkennung");
+                        $("wledName").value="Neu";
+                        check($("wledLimit").disabled&&$("wledForget").disabled,"Ändern und Entfernen");
+                        for(const action of ["wledForget","wledLimit"]){
+                          try{await handlers[action]();}catch{}
+                        }
+                        check(!calls.length,"kein Zugriff auf Alt");
+                        lights([found]);
+                        check($("wledName").value==="Neu"&&$("wledKey").value==="neue","Entwurf erhalten");
+                        $("wledKey").value="andere";
+                        try{await handlers.wledPair();}catch{}
+                        check(!calls.length,"Kennung gebunden");
+                        g.reset();
+                        check($("wledName").value==="Alt"&&!$("wledLimit").disabled,"Abbruch");
+                      }
+                      lamps.openLight("ref");lights([]);
+                      check($("setupGuide").hidden&&$("wledKey").value==="bisher","veralteter Treffer");
+                      lights([found]);lamps.openLight("ref");
+                      const wasHidden=$("roomNav").hidden;
+                      $("roomNav").hidden=true;g.start("camera");g.reset();$("roomNav").hidden=wasHidden;
+                      check($("wledKey").value==="bisher"&&!$("wledForget").disabled,"Wechsel zu gesperrtem Kanal");
+                      calls.length=0;
+                      const third={...found,device:"dritte",catalogId:"ref3"};
+                      lights([found,third]);lamps.openLight("ref");
+                      reloading=async()=>{
+                        $("wledCandidate").value="dritte";
+                        $("wledCandidate").onchange();$("wledChoose").click();
+                        $("wledName").value="Dritter Entwurf";
+                        lights([third],[old,{...old,...found,name:"Neu"}]);
+                      };
+                      await handlers.wledPair();
+                      check(calls.join()==="wled,confirm"&&$("wledKey").value==="dritte"&&
+                        $("wledName").value==="Dritter Entwurf"&&$("guideProgress").value===2,"späte WLED-Antwort");
+                      g.reset();
+                      check($("wledKey").value==="bisher"&&!$("wledForget").disabled,"Abbruch nach Wechsel");
+                      lamps.openLight("ref3");
+                      reloading=async()=>lights([],[old,{...old,...third,name:"Dritte"}]);
+                      await handlers.wledPair();
+                      check($("guideProgress").value===3&&$("guideTitle").textContent.includes("Dritte"),"richtige Leuchte");
+                      g.reset();
+                      const directory=window.discoveryUI({...stub,reload:async()=>{
+                        data.discovery.devices=[{...row,saved:true,name:"Sauger"}];directory.render(data);
+                      }});
+                      const row={kind:"valetudo",title:"Sauger",id:"v1",online:true,editable:true,name:"",room:""};
+                      const data={project,discovery:{level:4,devices:[row]},adapters:{level:4,
+                        versions:["v1","v2"].map(digest=>({digest,mapping:[]})),
+                        devices:[{id:"sensor",saved:true,values:[],versions:["v1","v2"]}]}};
+                      directory.render(data);
+                      const name=[...$("discoveryList").querySelectorAll("button")].find(b=>b.textContent==="Benennen");
+                      name.click();
+                      check($("setupGuide").dataset.path==="directory","Benennen ohne MQTT");
+                      await handlers.discoverySave();
+                      check($("guideTitle").textContent.includes("Benannt"),"Name gespeichert");
+                      g.reset();
+                      for(const replace of [false,true]){
+                        $("adapterVersion").value="v1";
+                        g.start("adapter");
+                        await handlers.adapterTrial();
+                        check($("guideTitle").textContent.includes("Einzelmessung abgeschlossen"),"Einzelmessung");
+                        if(replace){data.adapters.versions.shift();directory.render(data);}
+                        else{$("adapterVersion").value="v2";$("adapterVersion").onchange();}
+                        check($("setupGuide").hidden,"Version gewechselt");
+                      }
+                      const pending=()=>new Promise(resolve=>{queueMicrotask(()=>{g.leave();resolve({
+                        probe:{device:"esp-000102030405",board:"esp32dev",catalogId:"other"}});});});
+                      window.nodeUI({...stub,levels:[],sendAction:async op=>op==="confirm"?pending():{preview:"USB"}});
+                      g.start("ir",{id:"ref"});
+                      try{await handlers.nodeProbe();}catch{failures.push("verspätete Probe verarbeitet");}
+                      check($("nodeIdentity").textContent==="Kein Chip gewählt","späte USB-Antwort");
+                      g.start("adapter");const active=g.track("adapter","sensor");
+                      g.setContext({project,policy:{epoch:13},initiative:{}});
+                      check(!active()&&$("setupGuide").hidden&&!$("guidePosition").textContent,"Widerruf");
+                      panel.open=false;
+                      directory.reset();lamps.reset();
+                      return failures;
+                    }""")
+                    self.assertEqual(failures, [])
+                self.assertFalse(desk.nodes.jobs or desk.nodes.devices("Allgemein") or desk.adapters.leases)
+                self.assertFalse(errors or external)
             finally:
                 await browser.close()
 
@@ -1301,14 +1565,18 @@ class Browser(baseline.Browser):
 
                 async def probe():
                     await page.click("#nodeSetup summary")
+                    await page.click('[data-setup="esp"]')
+                    await expect(page.locator("#guidePosition")).to_contain_text("2 von 5")
                     await page.click("#nodeProbe")
                     await confirm("USB-Chip")
                     await page.wait_for_selector('#nodeIdentity:has-text("esp-000102030405")')
+                    await expect(page.locator("#guidePosition")).to_contain_text("3 von 5")
                     await page.select_option("#nodeGateway", "w5500")
                     await expect(page.locator("#nodePart-ir")).to_be_checked()
                     await expect(page.locator("#nodePart-led")).to_be_disabled()
                     await page.click("#nodeDraft")
                     await expect(page.locator("#nodeWiring")).to_contain_text("W5500")
+                    await expect(page.locator("#guidePosition")).to_contain_text("4 von 5")
                     await page.check("#nodeChecked")
                     await page.select_option("#nodeGateway", "wifi")
                     await expect(page.locator("#nodeChecked")).not_to_be_checked()
@@ -1360,6 +1628,7 @@ class Browser(baseline.Browser):
                     await self.check_assignment_fields(page)
                     await page.click("#discoverySave")
                     await confirm("Fernseher")
+                    await expect(page.locator("#guideTitle")).to_contain_text("Benannt")
                     await page.wait_for_selector('#discoveryList:has-text("Fernseher · Wohnzimmer")')
                     await expect(page.locator("#discoveryList")).to_contain_text("Samsung UE49KS7090")
                     await expect(page.locator("#discoveryList")).to_contain_text("Links am Fenster")
@@ -1456,6 +1725,8 @@ class Browser(baseline.Browser):
                         await expect(page.locator("#deviceView")).to_be_hidden(timeout=12000)
                         await expect(page.locator("#dvTitle")).to_be_empty()
                         await expect(page.locator(".devicePin,.dvRoomDevice,.dvLaunch")).to_have_count(0)
+                    await page.click('[data-setup="house"]')
+                    await expect(page.locator("#guideTitle")).to_have_text("Geräte und Räume prüfen")
                     await page.click("#haComposer > summary")
                     await page.fill("#haName","Kino")
                     await page.select_option('#haMembers select[aria-label="eckleuchte Aktion"]',"solid")
@@ -1471,6 +1742,8 @@ class Browser(baseline.Browser):
                     await page.click("#haSave")
                     await confirm("Gruppenszene speichern")
                     await expect(page.locator("#haScenes")).to_contain_text("kino")
+                    await expect(page.locator("#guideTitle")).to_have_text("Gruppe gespeichert")
+                    await page.press("#guideCancel", "Enter")
                     await expect(page.locator("#haDevices")).to_contain_text("Wasser erkannt")
                     await expect(page.locator("#haDevices")).to_contain_text("Wassermelder trocken")
                     await expect(page.locator("#haDevices")).to_contain_text("Wassermelder ohne aktuellen Messwert")
@@ -1558,6 +1831,8 @@ class Browser(baseline.Browser):
                     await page.click("#nodeRegister")
                     await confirm("Eckleuchte")
                     await page.wait_for_selector('#nodeLive:has-text("Neu")')
+                    await expect(page.locator("#guidePosition")).to_contain_text("5 von 5")
+                    await expect(page.locator("#guideTitle")).to_contain_text("Zugeordnet")
                     self.assertEqual(desk.nodes.devices("Allgemein")[0]["cap"], 2)
                     self.assertFalse(desk.nodes.jobs)
                     self.assertTrue(await page.is_disabled("#nodeSet"))

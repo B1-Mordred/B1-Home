@@ -2665,6 +2665,12 @@
   </section>
   <div id="voicePeople"></div><small class="emptyHint" role="status">Noch keine Stimmprofile eingerichtet.</small>
   <details id="voiceStations"><summary>Sprachstationen im Dauerbetrieb</summary>
+    <ol>
+      <li>Station und Eingang prüfen. Ein LAN-Fund allein reicht nicht. Fehlt der Eingang, zuerst Audioanschluss oder Kamerakanal auf B1 einrichten.</li>
+      <li>Nur die gewünschten Eingänge auswählen. Dauerbetrieb, Wiederanlauf und Bildauswertung getrennt prüfen.</li>
+      <li>Nach Zustimmung mit Code starten und bestätigen. Danach „Aktualisieren“ wählen und den Betriebsstatus prüfen.</li>
+    </ol>
+    <button type="button" id="stationGuideBack" hidden>Zurück zur Gerätewahl</button>
     <p id="stationState" role="status"></p>
     <small>Ab Stufe 3 für Sprachbefehle und Regeln. Kameras brauchen dieselbe Freigabe und einen Rückkanal. Standardmäßig nur Ton. Für ALSA zusätzlich ./b1 listener-station verwenden.</small>
     <div id="stationChannels" class="capgrid"></div>

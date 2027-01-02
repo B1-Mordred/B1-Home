@@ -1,6 +1,7 @@
 "use strict";
 window.wledUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty})=>{
   let scope="",model=null,layout="",version=0,dirty=false,reading=false;
+  let draft=null;
   const device=()=>val("wledDevice"),num=id=>$(id).valueAsNumber;
   const label=id=>val(id).trim().toLowerCase();
   const current=()=>model?.devices.find(row=>row.device===device());
@@ -8,7 +9,7 @@ window.wledUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty})=>
   const rgb=["weiß","rot","grün","blau","türkis","violett","gelb","orange","rosa"];
   options("wledCap",["Aus","Lesen und Vorschau","Direkt schalten","Ausschalttimer","Geplantes Lichtbild"].map((x,i)=>[i,i+" · "+x]));
   function reset(){
-    scope="";model=null;layout="";version++;dirty=false;empty("wledRows","wledEffects","wledNetwork","wledCandidate","wledEffectCount");$("wledPanel").hidden=true;
+    draft=null;scope="";model=null;layout="";version++;dirty=false;empty("wledRows","wledEffects","wledNetwork","wledCandidate","wledEffectCount");$("wledPanel").hidden=true;
     empty("wledDevice","wledScene","wledFeedback","wledTitle","wledWhen");
     for(const id of ["wledKey","wledName","wledRoom","wledSceneName"])$(id).value="";
     $("wledCap").value="2";$("wledMax").value=60;
@@ -66,6 +67,10 @@ window.wledUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty})=>
     $("wledPlay").disabled=missing||!r?.control;
     $("wledSchedule").disabled=missing||!r||r.auto<4;
   }
+  function protectSelection(){
+    const mismatch=draft||!current()||label("wledKey")!==device();
+    $("wledLimit").disabled=$("wledForget").disabled=!!mismatch||$("wledPair").disabled;
+  }
   function select(){
     const r=current();
     dirty=false;$("wledRoom").value=r?.room||"";
@@ -77,10 +82,10 @@ window.wledUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty})=>
     text("wledEffectCount",r?.effectCount?"Firmware · "+r.effectCount+" Effektplätze":"");
     text("wledEffects",r?.available?.length?r.available.map(x=>x.id+" · "+x.name).join("  /  "):"Keine Effektliste empfangen.");
     $("wledLimit").title="Name, Raum und Grenzen der gewählten Leuchte ändern";
-    $("wledSettings").oninput=()=>{dirty=true;};
+    $("wledSettings").oninput=()=>{dirty=true;protectSelection();};
     $("wledControls").hidden=!r;
     $("wledPair").disabled=model.level<2&&!model.setup;
-    $("wledLimit").disabled=$("wledForget").disabled=!r||$("wledPair").disabled;
+    protectSelection();
     $("wledOff").disabled=!r?.control;
     $("wledView").disabled=!r||r.level<1;
     text("wledFeedback","");
@@ -117,7 +122,7 @@ window.wledUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty})=>
     mode();scene();
   }
   function render(s){
-    if(!s.wled?.enabled||scope!==s.project)reset();
+    if(!s.wled?.enabled||scope!==s.project){window.setupGuide.forget("wled");reset();}
     if(!s.wled?.enabled){window.setupGuide.forget("wled");return;}
     model=s.wled;scope=s.project;version++;
     const d=model.discovery||{},candidates=d.candidates||[];
@@ -134,6 +139,15 @@ window.wledUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty})=>
     $("wledGroups").hidden=!model.groups?.length;
     options("wledGroup",(model.groups||[]).map(name=>[name,name]));
     options("wledDevice",model.devices.map(r=>[r.device,[r.name,r.room,r.changed?"Gerät prüfen":r.device].filter(Boolean).join(" · ")]));
+    if(draft){
+      const matches=candidates.filter(r=>r.device===draft.device&&r.catalogId===draft.catalogId&&r.blocked===draft.blocked);
+      if(matches.length===1&&(model.level>=2||model.setup)&&!model.devices.some(r=>r.device===draft.device)){
+        $("wledCandidate").value=draft.device;
+        $("wledDevice").selectedIndex=-1;
+        protectSelection();return;
+      }
+      window.setupGuide.wledMissing();
+    }
     window.setupGuide.deviceSelection("wled",device());
     select();
   }
@@ -157,18 +171,27 @@ window.wledUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty})=>
   }
   async function send(verb,data={}){
     const value={device:device(),...data};
+    if(["limit","forget"].includes(verb)&&(draft||!current()||label("wledKey")!==value.device))
+      throw new Error("Zuerst die zu ändernde Leuchte auswählen.");
+    const binding=draft,valid=verb==="pair"?window.setupGuide.deviceRequest():()=>true;
+    if(verb==="pair")window.setupGuide.validateLight(value.device);
     let out=await sendAction("wled",{verb,value});
     if(out.token){
       $("stepUp").hidden=false;$("extraCode").value="";
       let ok,code;
       try{ok=await confirmAction(out.preview);code=val("extraCode");}
       finally{$("stepUp").hidden=true;$("extraCode").value="";}
-      if(!ok||!panel.open){if(panel.open)await sendAction("discard");return "Verworfen.";}
+      if(!ok||!panel.open||binding!==draft||!valid()){if(panel.open)await sendAction("discard");return "Verworfen.";}
       out=await sendAction("confirm",{token:out.token,code});
     }
     if(!["view","simulate"].includes(verb)){
+      if(verb==="pair"&&binding&&binding===draft&&valid()){
+        draft=null;
+        $("wledDevice").value=binding.previous;
+        select();
+      }
       await reload();
-      if(verb==="pair"){
+      if(verb==="pair"&&valid()&&!draft){
         $("wledDevice").value=value.device;select();
         window.setupGuide.paired("wled",value.device);
       }
@@ -178,14 +201,37 @@ window.wledUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty})=>
     return out.text;
   }
   $("wledCount").onchange=sections;
-  $("wledDevice").onchange=()=>{window.setupGuide.forget("wled");select();};
+  $("wledDevice").onchange=()=>{draft=null;window.setupGuide.forget("wled");select();};
   $("wledScene").onchange=scene;
   $("wledMode").onchange=$("wledColor").onchange=mode;
+  function openLight(id){
+    const matches=model?.discovery?.candidates?.filter(r=>r.catalogId===id&&!r.blocked)||[];
+    if(!id||matches.length!==1)return window.setupGuide.wledMissing();
+    fillCandidate(matches[0]);
+  }
   $("wledChoose").onclick=()=>{
-    $("wledKey").value=val("wledCandidate");$("wledName").value=$("wledRoom").value="";
+    const matches=model?.discovery?.candidates?.filter(r=>r.device===val("wledCandidate"))||[];
+    if(matches.length!==1)return window.setupGuide.wledMissing();
+    fillCandidate(matches[0]);
+  };
+  $("wledCandidate").onchange=()=>{if(draft)window.setupGuide.forget("wled");};
+  function fillCandidate(row){
+    window.setupGuide.start("wled");
+    const previous=device();
+    if(!window.setupGuide.wledSource(row.catalogId,row.device,()=>{
+      if(!draft)return;
+      draft=null;
+      if(model){$("wledDevice").value=previous;select();}
+    }))return;
+    draft={...row,previous};
+    $("wledCandidate").value=row.device;
+    if(val("wledCandidate")!==row.device)return window.setupGuide.wledMissing();
+    $("wledDevice").selectedIndex=-1;
+    select();
+    $("wledKey").value=row.device;$("wledName").value=$("wledRoom").value="";
     $("wledMax").value=60;$("wledCap").value="2";dirty=true;
     $("wledName").focus();
-  };
+  }
   bind("wledRefresh",async()=>{
     const project=scope,wled=await sendAction("wled",{verb:"discover",value:{}});
     if(scope===project)render({project,wled});
@@ -235,7 +281,7 @@ window.wledUI=({panel,sendAction,confirmAction,bind,options,reload,val,empty})=>
       text("wledFeedback",message);
     }
   };
-  return {render,reset,palette,
+  return {render,reset,palette,openLight,
     setLight:(id,command)=>send("command",{device:id,command}),
     async off(id){
       if(!scope||!model?.devices.some(r=>r.device===id&&r.control))return;

@@ -180,6 +180,7 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
       selected="";
       infrared(null,true);
     }
+    window.setupGuide.nodeChange(d?.device);
     version();draw();live();
   }
   function live(){
@@ -254,13 +255,21 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
     empty("nodeObjects","nodeSelect","nodeVersion","nodeMap","nodeLive","nodeLog","nodeRooms","nodeParts","nodePlan","nodeDigest","nodeLocation","nodeMoveRoom","nodeWiring");
     $("nodeIdentity").textContent="Kein Chip gewählt";
   }
+  function clearProbe(){
+    clearTimeout(probeTimer);probe=null;
+    $("nodeChecked").checked=false;empty("nodeWiring");
+    $("nodeIdentity").textContent="Kein Chip gewählt";buildHint();
+  }
   async function save(verb,value={}){
+    const enrolling=["register","commission"].includes(verb);
+    const valid=verb==="probe"||enrolling?window.setupGuide.deviceRequest():()=>true;
+    if(enrolling)window.setupGuide.nodeGuard(value.device,value.spec);
     const pre=await sendAction("nodes",{verb,value});
     $("stepUp").hidden=false;set("extraCode","");
     let ok,code;
     try{ok=await confirmAction(pre.preview);code=val("extraCode");}
     finally{$("stepUp").hidden=true;set("extraCode","");}
-    if(!ok||!panel.open){
+    if(!ok||!panel.open||!valid()){
       if(panel.open)await sendAction("discard");
       return "Verworfen.";
     }
@@ -270,11 +279,14 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
       empty("nodeWiring");$("nodeIdentity").textContent="Kein Chip gewählt";buildHint();
     }
     const result=await sendAction("confirm",{token:pre.token,code});
+    if(!valid())return "Ansicht gewechselt. Gerätestand bei Bedarf neu laden.";
     if(result.probe){
+      if(!window.setupGuide.prepared(result.probe.device,result.probe.catalogId))return "Falscher USB-Chip. Anschluss prüfen.";
       clearTimeout(probeTimer);
       probeTimer=setTimeout(()=>{
         if(!probe)return;
         probe=null;$("nodeChecked").checked=false;empty("nodeWiring");
+        window.setupGuide.lostProbe();
         $("nodeIdentity").textContent="Chipprüfung abgelaufen";
         buildHint();
       },300000);
@@ -286,7 +298,10 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
     if(verb==="room")$("nodeRoomEdit").open=false;
     if(["flash","rollback"].includes(verb))$("nodeErase").checked=$("nodeRecover").checked=false;
     await reload();
-    if(["register","commission"].includes(verb)){set("nodeSelect",value.device);selectDevice();}
+    if(enrolling){
+      set("nodeSelect",value.device);selectDevice();
+      if(active())window.setupGuide.nodeSaved(value.device);
+    }
     if(verb==="irLearn"&&active()?.infrared?.keys.some(k=>k.id===result.irKey)){
       set("irKey",result.irKey);set("irButton","");infrared(active());
     }
@@ -341,7 +356,11 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
     $("nodeChecked").checked=false;empty("nodeWiring");buildHint();
   };
   bind("nodeDraft",async()=>{
-    $("nodeWiring").textContent=(await sendAction("nodes",{verb:"draft",value:specification()})).text;
+    const valid=window.setupGuide.deviceRequest(),device=probe,value=specification();
+    const result=await sendAction("nodes",{verb:"draft",value});
+    if(!valid()||device!==probe||JSON.stringify(value)!==JSON.stringify(specification()))return "Anschlussplan erneut prüfen.";
+    $("nodeWiring").textContent=result.text;
+    window.setupGuide.nodeDraft(probe?.device);
     return "Anschlussplan erstellt. Genaue Boardvariante und Verdrahtung prüfen.";
   });
   const onboard=op=>save(op,{spec:specification(),device:probe?.device||"",name:val("nodeName").trim(),cap:Number(val("nodeCap")),
@@ -386,6 +405,7 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
     const hub=model.devices.find(d=>d.infrared?.ref===row.id);
     if(row.managed&&!hub)return;
     window.setupGuide.leave();
+    if(!hub)window.setupGuide.start(row.title==="JARVIS-Gateway"?"gateway":"ir",row);
     if(hub){
       set("nodeSelect",hub.device);selectDevice();
     }
@@ -394,5 +414,5 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
     target.scrollIntoView({block:"start"});
     $(hub?"irKey":row.title==="JARVIS-Gateway"?"nodeGateway":"nodeIRExample").focus({preventScroll:true});
   }
-  return {render,reset,refreshPins,openIR};
+  return {render,reset,refreshPins,openIR,clearProbe};
 };

@@ -338,6 +338,7 @@ async def plex_progress(browser):
                         assert await page.eval_on_selector("#mediaWizard", "e=>e.scrollWidth<=e.clientWidth+1")
                         await page.click("#mwCatalogSave")
                         await page.wait_for_selector("#mwBody [data-kind=remote]")
+                        assert await page.text_content("#mwClose") == "Schließen"
                         assert bool(front.desk.cinema.catalogs.permits("Allgemein")) != active
                     await page.click("#mwClose")
                     assert offsets == [0, 1, 2] * 2

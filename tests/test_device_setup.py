@@ -480,6 +480,8 @@ class DeviceSetup(unittest.IsolatedAsyncioTestCase):
         result = await self.confirm(preview)
         self.d.nodes.call.assert_awaited_once_with("usb", "probe")
         self.assertEqual(result["probe"]["device"], nodes.DEV)
+        from app.discovery.lan import key
+        self.assertEqual(result["probe"]["catalogId"], key("esp", nodes.DEV.removeprefix("esp-")))
         self.assertEqual(self.d.policy.limit(P, "firmware"), 0)
         with self.assertRaises(ValueError):
             await self.req("nodes", "commission")
