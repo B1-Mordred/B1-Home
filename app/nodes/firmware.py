@@ -19,8 +19,8 @@ def render(device, s, version, registry, wifi):
             or any(ord(a) < 32 for a in value)
         ):
             raise ValueError("WLAN-Angaben lokal prüfen")
-    chip = c.BOARDS[s["board"]]["chip"]
-    pins = c.BOARDS[s["board"]]["pins"]
+    chip = c.HARDWARE[s["board"]]["chip"]
+    pins = c.HARDWARE[s["board"]]["pins"]
     parts = s["parts"]
     outputs = c.outputs(s)
     base = "b1/" + device
@@ -122,6 +122,8 @@ def render(device, s, version, registry, wifi):
     out["globals"] = globals_list
     # Guard locally and independently of the hub, including lease expiry across millis() wrap.
     ok = ["id(wire_bus).is_connected()"]
+    if parts == ["ir"]:
+        ok.extend(["!id(ir_rx).is_failed()", "!id(ir_tx).is_failed()"])
     if outputs:
         ok += ["id(read_contact).has_state()", "id(read_contact).state"]
     vals = []
@@ -201,4 +203,7 @@ if (!id(safe_b1) || uint32_t(millis()-id(lease_b1)) >= 15000U) {
             ],
         ),
     ]
+    if parts == ["ir"]:
+        from .ir_firmware import attach
+        attach(out, pins, base, version)
     return out

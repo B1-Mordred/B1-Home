@@ -15,6 +15,8 @@ Netzzugang für den laufenden Baudienst einrichten.
 
 Unter **Projekte → Geräte** richtest du einen Raum und ein Gerät ein, prüfst die Verdrahtung und verfolgst dessen Rückmeldungen. Alle Berechnungen laufen auf B1 oder dem zugeordneten ESP. Die Geräteerweiterung ist zunächst aus. Sie benötigt weder einen Cloud-Zugang noch Home Assistant. Für eine vorhandene Home-Assistant-Installation gilt weiter die getrennte Freigabe des bisherigen Adapters. Dieser Adapter bleibt im Offline-Modus abgeschaltet.
 
+Für den [IR-Hub mit ESP32 oder XIAO Smart IR Mate](IR-HUB.md) gelten eigene Anschlüsse und Tastenfreigaben.
+
 ## Auf B1 einrichten
 
 Eine vorhandene lokale Installation von B1-Home mit aktivem Gedächtnis und Arbeitsbereich wird vorausgesetzt. Für eine neue Installation zuerst die [Grundinstallation](../README.md) abschließen. B1 benötigt eine feste private IPv4-Adresse, die das ESP-WLAN erreichen kann. In `.env` genau einen Eintrag `B1_IOT_ADDRESS` setzen, etwa `B1_IOT_ADDRESS=192.168.65.2`. Diese Beispieladresse durch die eigene B1-Adresse ersetzen. Keine WLAN-Passwörter in `.env` eintragen.
@@ -28,7 +30,7 @@ Eine vorhandene lokale Installation von B1-Home mit aktivem Gedächtnis und Arbe
 ./b1 offline-devices
 ```
 
-`nodes-install` baut Webdienst, MQTT-Dienst und Werkzeugkette. Nur die Vorbereitung braucht Paketquellen. Die Installation kompiliert für beide Profile mit synthetischen Zugangsdaten und wiederholt die Builds ohne Netzwerk. Das kann mehrere Minuten dauern und benötigt mehrere GiB freien Docker-Speicher. `nodes-wifi` fragt SSID und Passwort verdeckt im Terminal ab. Erst danach wird echte Firmware gebaut. Die Werkzeuge verwenden ESPHome 2026.12.2 und esptool 5.7.0. Der Build-Container erhält höchstens zwei CPUs und 5 GiB RAM.
+`nodes-install` baut Webdienst, MQTT-Dienst und Werkzeugkette. Nur die Vorbereitung braucht Paketquellen. Die Installation kompiliert die Standard- und IR-Profile mit synthetischen Zugangsdaten und wiederholt die Builds ohne Netzwerk. Das kann mehrere Minuten dauern und benötigt mehrere GiB freien Docker-Speicher. `nodes-wifi` fragt SSID und Passwort verdeckt im Terminal ab. Erst danach wird echte Firmware gebaut. Die Werkzeuge verwenden ESPHome 2026.12.2 und esptool 5.7.0. Der Build-Container erhält höchstens zwei CPUs und 5 GiB RAM.
 
 **Vorbereitung auf einem anderen Rechner** ist mit einem Linux-amd64-Rechner und derselben numerischen UID und GID möglich. Aus demselben Checkout `./b1 nodes-install` ausführen und die drei Images über einen vertrauenswürdigen Datenträger übertragen. Auf dem Ziel die Integrität gegen einen separat verifizierten Stand prüfen. Die bestehende B1-Grundinstallation mit Modellen bleibt erforderlich.
 
@@ -108,7 +110,7 @@ Wirksam ist die niedrigste Grenze aus System, Projekt, Smart Home, Geräte und R
 
 Der lokale Broker nutzt pro Gerät eigene zufällige Zugangsdaten und getrennte MQTT-Themen. Der ESP32 prüft die lokale CA und den Servernamen. Das ESP8266-Profil verwendet den von ESPHome unterstützten SHA-1-Zertifikatsfingerabdruck. Für neue Aufbauten ist das ESP32-Profil vorzuziehen. Änderungen der Brokeradresse oder des Zertifikats erfordern eine geplante Neuprovisionierung. Die Firmware enthält die zum Verbinden nötigen WLAN- und Gerätegeheimnisse. Gegen physischen Zugriff auf den Flash schützt die Signaturprüfung des USB-Dienstes nicht. Hardware-Secure-Boot und eFuses werden nicht verändert.
 
-Alle vier Sekunden sendet das Gerät eine neue Kennung und seinen Zustand. Die einmalige Kennung, Firmwareversion und Rückmeldung begrenzen Wiederholungen und veraltete Befehle. Befehle werden ohne Retain und ohne Offline-Warteschlange gesendet. Die Firmware prüft ihre Freigabe alle 100 ms. Bei Verbindungsverlust, fehlenden Pflichtmesswerten, Grenzüberschreitung oder Ablauf der 15-Sekunden-Freigabe setzt sie die Ausgänge auf AUS. Zeitangaben gelten bei funktionierender Firmware. Bei fehlender Quittung oder Soll/Ist-Abweichung pausiert B1. Störungen des Brokers können weitere Geräte pausieren.
+Alle vier Sekunden (beim IR-Hub jede Sekunde) sendet das Gerät eine neue Kennung und seinen Zustand. Die einmalige Kennung, Firmwareversion und Rückmeldung begrenzen Wiederholungen und veraltete Befehle. Befehle werden ohne Retain und ohne Offline-Warteschlange gesendet. Die Firmware prüft ihre Freigabe alle 100 ms. Bei Verbindungsverlust, fehlenden Pflichtmesswerten, Grenzüberschreitung oder Ablauf der 15-Sekunden-Freigabe setzt sie die Ausgänge auf AUS. Zeitangaben gelten bei funktionierender Firmware. Bei fehlender Quittung oder Soll/Ist-Abweichung pausiert B1. Störungen des Brokers können weitere Geräte pausieren.
 
 Das vorhandene verschlüsselte Projektgedächtnis hält Räume, Gerätestände, Regelparameter, Tageswerte und die letzten 100 Geräteereignisse je Projekt. Der Webdienst sieht nur lokale Unix-Sockets. WLAN-Profil, Gerätekonten, Ed25519-Signaturschlüssel und Firmware-Binärdateien liegen separat mit AES-GCM verschlüsselt vor. Der Broker braucht seinen TLS-Schlüssel lokal mit restriktiven Dateirechten. Der USB-Dienst erhält den öffentlichen Prüfschlüssel und den Entschlüsselungsschlüssel für Images. Nur der Build-Dienst kann signieren. Ein kompromittierter Linux-Administrator mit Zugriff auf Schlüssel und Daten ist außerhalb dieser Trennung.
 

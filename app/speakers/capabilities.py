@@ -314,7 +314,7 @@ def audit(hub, project, person):
         entries.append("Kritische KI-Ziele mit Bestätigung" if limit>=3 else
                        "KI-Zielvorschläge ohne Ausführung" if limit==2 else "KI-Auswahl durch Stufenbegrenzung gesperrt")
     hints = ["Freigaben nach Stufenprüfung · " + ", ".join(entries)] if entries else []
-    devices = {"light": "Lichtvorschläge", "wled": "WLED", "nodes": "ESP-Ausgänge",
+    devices = {"light": "Lichtvorschläge", "wled": "WLED", "nodes": "ESP-Ausgänge und IR-Tasten",
                "cinema": "Mediengeräte", "vacuum": "Sauger"}
     possible = [label for right, label in devices.items()
                 if right in person.rights and level(ctx) >= RIGHTS[right]]

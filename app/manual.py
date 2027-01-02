@@ -75,7 +75,7 @@ MODULES = {
     "house": "position scene deleteScene deleteRule diagnose simulate twin play link",
     "nodes": """
         build commission disarm draft dropRoom flash forget limit move probe register resume
-        rollback room set simulate status
+        rollback room set simulate status irLearn irDelete irSend
     """,
     "survey": "apply capture clear export pause report undo",
     "mission": "abort approve begin detail dry end erase fact forget forgetLesson impact learn quiet remove report show take undo",

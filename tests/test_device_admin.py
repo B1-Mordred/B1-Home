@@ -442,7 +442,9 @@ class DeviceAdmin(voices.Rig, unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.dict(os.environ, B1_CONNECT_ENABLED="true"))
         row = dict(project=self.p, device="labor", name="Tisch", room="Labor", id="light.desk", cap=4,
                    board={"model": "synthetic"}, key="switch:0", channels={"switch:0": True}, link="a"*32,
-                   route="sensor", driver="synthetic", spec={}, binding="d"*64)
+                   route="sensor", driver="synthetic", spec={}, binding="d"*64,
+                   hub="esp-000102030405", remote="Receiver", button="Leiser", khz=38,
+                   raw=[9000, -4500, 560, -560, 560, -1680, 560])
         covered = set()
         for kind, (_, minimum, channels) in device_rights.KINDS.items():
             if "browser" not in channels:
@@ -465,7 +467,7 @@ class DeviceAdmin(voices.Rig, unittest.IsolatedAsyncioTestCase):
                     with self.assertRaises(ValueError):
                         self.d.rights.voice(self.p, self.ident, kind, row, lambda: None)
                 covered.add(kind)
-        self.assertEqual(covered, {"wled", "shelly", "tuya", "equipment", "nodes", "vacuum", "ha", "cinema", "screen"})
+        self.assertEqual(covered, {"ir", "wled", "shelly", "tuya", "equipment", "nodes", "vacuum", "ha", "cinema", "screen"})
         await self.end_devices()
         with self.assertRaises(ValueError):
             permit.check(row)

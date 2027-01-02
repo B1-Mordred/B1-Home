@@ -987,7 +987,7 @@
   const house=window.houseUI({panel,sendAction,confirmAction,bind,action,reload,val,options,gallery});
   const vacuum=window.vacuumUI({panel,sendAction,confirmAction,bind,options,reload,val,empty,run,download});
   const directory=window.discoveryUI({shelly,tuya,panel,sendAction,confirmAction,bind,whenIdle,reload,val,gallery,robots:vacuum.discovered,
-    setupRobot:vacuum.setupRobot,
+    setupRobot:vacuum.setupRobot,openIR:row=>nodes.openIR(row),
     changed:()=>{nodes.refreshPins();house.refreshPins();floor.refreshDevices();apartment.refreshDevices();}});
   const wled=window.wledUI({panel,sendAction,confirmAction,bind,options,reload,val,empty});
   const nodes=window.nodeUI({panel,vacuum,sendAction,confirmAction,action,bind,options,block,reload,val,empty,levels,run,gallery});

@@ -1,5 +1,5 @@
 "use strict";
-window.discoveryUI=({shelly,tuya,panel,sendAction,confirmAction,bind,whenIdle,reload,val,gallery,robots=()=>{},setupRobot,changed=()=>{}})=>{
+window.discoveryUI=({shelly,tuya,panel,sendAction,confirmAction,bind,whenIdle,reload,val,gallery,robots=()=>{},setupRobot,openIR,changed=()=>{}})=>{
   const status={waiting:"Warte auf erste Meldung",ready:"Suche aktiv",partial:"Ein Suchdienst ist ausgefallen",
     interface:"Keine passende LAN-Schnittstelle",error:"Suchdienst prüfen",stale:"Keine aktuelle Netzwerkmeldung"};
   let power=null;
@@ -168,6 +168,9 @@ window.discoveryUI=({shelly,tuya,panel,sendAction,confirmAction,bind,whenIdle,re
       const actions=cell("div","");actions.className="dvActions";
       function action(label){
         const b=document.createElement("button");b.type="button";b.textContent=label;actions.append(b);return b;
+      }
+      if(r.kind==="esp"&&r.title==="IR-Hub"&&openIR&&!$("nodeSetup").hidden){
+        action(r.managed?"Fernbedienungen":"IR-Hub einrichten").onclick=()=>openIR(r);
       }
       if(r.driver&&r.saved&&r.online){
         const read=action("Status lesen");

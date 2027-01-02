@@ -10,8 +10,9 @@ from pathlib import Path
 from .. import authority, manual
 from . import catalog as c, rpc, twin
 
-TABLES = ("node_rooms", "node_devices", "node_releases", "node_events")
+TABLES = ("node_rooms", "node_devices", "node_releases", "node_events", "node_ir")
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS node_ir(project TEXT, device TEXT, id TEXT PRIMARY KEY, body TEXT);
 CREATE TABLE IF NOT EXISTS node_rooms(project TEXT, name TEXT, body TEXT, PRIMARY KEY(project,name));
 CREATE TABLE IF NOT EXISTS node_devices(project TEXT, device TEXT PRIMARY KEY, body TEXT);
 CREATE TABLE IF NOT EXISTS node_releases(project TEXT,device TEXT,version TEXT PRIMARY KEY,body TEXT,tested INTEGER);
@@ -302,6 +303,7 @@ class Home:
                         )
                     },
                     level=self.level(p, r),
+                    infrared=self.d.ir.state(p, setup, r),
                     canArm=self.can_arm(p, r),
                     canSimulate=bool(setup and self.d.device_admin(p, setup) and r["cap"] >= 1),
                     control=self.d.rights.allowed(p, setup, "nodes", r),
@@ -340,7 +342,7 @@ class Home:
             commissionLevel=min(self.level(p), self.d.life.level(p, "firmware", "home", "nodes")),
             online=visible and self.online,
             usb=visible and Path(rpc.SOCKETS["usb"]).is_socket(),
-            boards=c.BOARDS,
+            boards=c.HARDWARE,
             parts=c.PARTS,
             kinds=twin.KINDS,
             addresses=c.OPT,
@@ -396,6 +398,8 @@ class Home:
         with self.db:
             self.pause(self.get(p, dev), "Gerätestopp")
         self.d.revision[p] = self.d.revision.get(p, 0) + 1
+        if self.get(p, dev)["spec"]["parts"] == ["ir"]:
+            return dict(text="IR-Hub gesperrt. Bereits übertragene Tasten lassen sich nicht zurücknehmen.")
         return dict(
             text="Gerät gesperrt. AUS angefordert. Lokaler Befehlsablauf spätestens nach 15 Sekunden."
         )
@@ -407,7 +411,9 @@ class Home:
 
     def revoke(self, r):
         self.db.execute("INSERT OR REPLACE INTO node_revoke VALUES(?,?)", tuple(key(r).values()))
-        for table in ("node_devices", "node_releases"):
+        for row in self.d.ir.rows(r["project"], r):
+            self.d.rights.forget(r["project"], "ir", row)
+        for table in ("node_devices", "node_releases", "node_ir"):
             self.db.execute(
                 f"DELETE FROM {table} WHERE project=? AND device=?", (r["project"], r["device"])
             )
@@ -626,6 +632,8 @@ class Home:
         v = json.loads(c.dump(a.get("value", {})))
         if len(c.dump(v)) > 16000:
             raise ValueError()
+        if op in ("irSend", "irLearn", "irDelete"):
+            return await self.d.ir.request(p, s, op, v)
         if op == "simulate":
             if s.get("project") != p or s.get("private"):
                 raise ValueError()
@@ -670,6 +678,8 @@ class Home:
         return dict(token=token, preview=p + "\n" + NAMES[op] + "\n" + detail, sensitive=True)
 
     async def commit(self, p, s, payload, data):
+        if payload["op"] in ("irLearn", "irDelete"):
+            return self.d.ir.commit(p, s, payload, data)
         op, a = payload["op"], payload["value"]
         permit = payload.get("permit")
         if self.proof(p, s, op, a, permit=permit)[1] != payload["proof"]:
@@ -692,7 +702,7 @@ class Home:
                     or self.proof(p, s, op, a)[1] != payload["proof"]):
                 raise ValueError()
             board, device = result["board"], c.ident(result["device"])
-            title = c.BOARDS[board]["name"]
+            title = c.HARDWARE[board]["name"]
             s["nodeProbe"] = dict(device=device, board=board, expires=time.monotonic() + 300)
             return dict(
                 text=title + " · " + device + " · Boardvariante prüfen, 5 Minuten gültig",
@@ -739,6 +749,9 @@ class Home:
                     self.revoke(r)
                     text = "Lokal entfernt. Schlüssel und Images werden bei verfügbarem Dienst widerrufen bzw. gelöscht. Board separat löschen."
                 elif op in ("move", "limit"):
+                    if op == "move" and a["room"] != r["room"]:
+                        for row in self.d.ir.rows(p, r):
+                            self.d.rights.forget(p, "ir", row)
                     r.update({k: v for k, v in a.items() if k != "device"})
                     self.pause(r, NAMES[op])
                 elif op == "disarm":

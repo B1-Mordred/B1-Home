@@ -52,6 +52,7 @@ TYPES = {
     "wled": ("WLED", "Unter Licht zuordnen", ("wled",)),
 }
 METHODS = {
+    "mDNS · IR Mate": {"esp"},
     "mDNS": {"esp", "media", "terminal", "mic", "unknown", *profiles.GROUPS},
     "SSDP": {"media", *upnp.LABELS},
     "AirPlay": {"media"},
@@ -70,6 +71,7 @@ FEATURES = {
 
 
 HINTS = {
+    ("esp", "mDNS · IR Mate"): "XIAO IR Mate angekündigt · Board prüfen und per USB einrichten",
     ("media", "mDNS"): "Google Cast",
     ("media", "AirPlay"): "AirPlay-Ankündigung ohne Wiedergabesteuerung",
     ("media", "SSDP"): "UPnP-Medienwiedergabe",
@@ -186,6 +188,8 @@ def record(
     level=0,
 ):
     title, default, _ = TYPES[kind]
+    if kind == "esp" and (via == "mDNS · IR Mate" or features == c.PARTS["ir"]):
+        title = "IR-Hub"
     return {
         "id": ident,
         "kind": kind,

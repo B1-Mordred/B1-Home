@@ -147,8 +147,15 @@ async def mdns(local, targets=None, metadata=None, recent=None, index=0, hints=N
     found = {}
     models = {}
     robots = {}
+    infrared = set()
 
     def capture(kind, info, ident, ip):
+        if kind == "_esphomelib._tcp.local.":
+            name = getattr(info, "name", "")
+            if (info.properties.get(b"project_name") == b"xiao.smart-ir-mate" or
+                    isinstance(name, str) and re.fullmatch(r"xiao-(?:smart-)?ir-mate(?:-[0-9a-f]{6})?",
+                                                           name.split(".")[0].lower())):
+                infrared.add((kind, ident, ip))
         if kind == "_valetudo._tcp.local." or (
             kind == "_http._tcp.local." and profiles.valetudo_web(info)
         ):
@@ -214,7 +221,8 @@ async def mdns(local, targets=None, metadata=None, recent=None, index=0, hints=N
                 host, label = robot
                 rows.append(("valetudo", host, ip, label))
             else:
-                rows.append((kind, ident, ip, method))
+                via = "mDNS · IR Mate" if (service, ident, ip) in infrared else method
+                rows.append((kind, ident, ip, via))
     return rows
 
 

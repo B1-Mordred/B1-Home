@@ -17,6 +17,7 @@ KINDS = {
     "shelly": ("Shelly", 3, {"browser", "voice", "auto"}),
     "wled": ("WLED", 2, {"browser", "terminal", "voice", "auto", "adapt"}),
     "vacuum": ("Sauger", 3, {"browser", "terminal", "voice", "auto"}),
+    "ir": ("IR-Taste", 3, {"browser", "voice"}),
     "nodes": ("ESP-Ausgang", 3, {"browser", "terminal", "voice", "auto"}),
     "cinema": ("Mediengerät", 2, {"browser", "terminal", "voice"}),
     "screen": ("Abspielterminal", 2, {"browser", "voice"}),
@@ -96,6 +97,8 @@ class Rights:
             binding = [r["device"], r["board"]]
         elif kind == "vacuum":
             binding = [r["device"], r["link"]]
+        elif kind == "ir":
+            binding = [r[k] for k in ("device", "hub", "binding", "room", "remote", "button", "khz", "raw")]
         elif kind == "nodes":
             binding = [r["device"], r["binding"], r["spec"]]
         elif kind in ("cinema", "screen", "ha"):
@@ -209,7 +212,7 @@ class Rights:
     def personal(person, kind):
         if kind == "ha":
             return "light" in person.rights and person.level >= 4
-        right = "cinema" if kind == "screen" else kind
+        right = {"screen": "cinema", "ir": "nodes"}.get(kind, kind)
         return right in person.rights and person.level >= max(KINDS[kind][1], 3 if right == "cinema" else 2)
 
     @staticmethod
@@ -317,6 +320,7 @@ class Rights:
         rows += [("tuya", r) for r in d.tuya.rows(p)]
         rows += [("shelly", r) for r in d.shelly.rows(p)]
         rows += [("vacuum", r) for r in d.vacuum.rows(p)]
+        rows += [("ir", r) for r in d.ir.rows(p)]
         rows += [("nodes", r) for r in d.nodes.devices(p) if c.zero(r["spec"])]
         # A controller is not necessarily a playback target. Use the same
         # live capability checks as the media service, including ESP clients.
@@ -417,7 +421,7 @@ class Rights:
                 channels = {"terminal"}
             key = self.binding(p, kind, r)
             dev = r.get("device") or r["id"]
-            title = r["room"] + " · " + dev[:8] if kind in ("shelly", "tuya", "equipment") else dev
+            title = r["room"] + " · " + dev[:8] if kind in ("shelly", "tuya", "equipment", "ir") else dev
             title_kind = "AV-Receiver · Bedienung" if kind=="equipment" and r["driver"] in ("avr","avr-audio") else KINDS[kind][0]
             devices[key] = dict(key=key, kind=kind, device=dev, channels=sorted(channels),
                                 label=title_kind + " · " + r.get("name", dev) + " (" + title + ")")

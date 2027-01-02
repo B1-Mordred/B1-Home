@@ -39,6 +39,7 @@ class Broker(unittest.IsolatedAsyncioTestCase):
             g = gate.Gate("192.168.65.2", root, folder)
             spec = c.profile(dict(board="esp32dev", parts=["led", "lux"]))
             a, b = [dict(device="esp-" + k * 12, binding=k * 32, spec=spec) for k in ("a", "b")]
+            b["spec"] = c.profile(dict(board=c.XIAO, parts=["ir"]))
             clients = []
             try:
                 for args in (a, b):
@@ -92,6 +93,33 @@ class Broker(unittest.IsolatedAsyncioTestCase):
                 await g.request("stop", a)
                 await until(lambda: len(m1) > 1)
                 self.assertEqual(m1[1], dict(n=0, seq=0))
+                ir = "b1/" + b["device"]
+                learn = dict(device=b["device"], binding=b["binding"], version=frame["version"])
+                data = dict(frame, n=222, levels={}, values={})
+                clients[1].publish(ir + "/state", c.dump(data))
+                await until(lambda: b["device"] in g.rows)
+                token = await g.request("irLearn", learn)
+                await until(lambda: m2)
+                self.assertTrue(m2[0]["learn"])
+                raw = [9000, -4500, 560, -560, 560, -1690, 560]
+                response = dict(seq=m2[0]["seq"], n=222, raw=raw)
+                clients[0].publish(ir + "/ir", c.dump(response))
+                await asyncio.sleep(.2)
+                self.assertTrue((await g.request("irResult", dict(learn, **token)))["wait"])
+                clients[1].publish(ir + "/ir", c.dump(response))
+                await until(lambda: "result" in g.infrared.pending[b["device"]])
+                self.assertEqual(await g.request("irResult", dict(learn, **token)), dict(raw=raw))
+                await asyncio.sleep(.65)
+                clients[1].publish(ir + "/state", c.dump(dict(data, n=223)))
+                await until(lambda: g.rows[b["device"]][1]["n"] == 223)
+                token = await g.request("irSend", dict(learn, raw=raw, khz=38))
+                await until(lambda: len(m2) == 2)
+                self.assertEqual(m2[1]["raw"], raw)
+                self.assertEqual(len(m1), 2)
+                clients[1].publish(ir + "/ir", c.dump(dict(seq=m2[1]["seq"], n=223)))
+                await until(lambda: "result" in g.infrared.pending[b["device"]])
+                self.assertEqual(await g.request("irResult", dict(learn, **token)), dict(accepted=True))
+                self.assertNotIn("raw", c.dump(await g.request("snapshot", {})))
                 source=mqtt.Client(mqtt.CallbackAPIVersion.VERSION2,"mqtt-fenster")
                 clients.append(source)
                 source.tls_set(ca_certs=str(ca))

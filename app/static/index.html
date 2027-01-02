@@ -1194,7 +1194,7 @@
       <details id="nodeSetup">
         <summary>ESP per USB einrichten</summary>
         <p>Auf B1 mit <code>./b1 nodes-usb /dev/ttyUSB0</code> den passenden Anschluss auswählen. Lasten vorher hardwareseitig trennen. Die Chipabfrage kann das Board neu starten.</p>
-        <div class="row"><button id="nodeProbe">USB-Chip prüfen</button><output id="nodeIdentity">Kein Chip gewählt</output><button id="nodeExample">Beispiel · LED-Eckleuchte</button></div>
+        <div class="row"><button id="nodeProbe">USB-Chip prüfen</button><output id="nodeIdentity">Kein Chip gewählt</output><button id="nodeExample">Beispiel · LED-Eckleuchte</button><button id="nodeIRExample">IR-Hub vorbereiten</button></div>
         <div class="capgrid">
           <label>Boardprofil<select id="nodeBoard"></select></label>
           <label>Bezeichnung<input id="nodeName" maxlength="44" placeholder="Eckleuchte"></label>
@@ -1213,6 +1213,29 @@
         <p id="nodeBuildHint" role="status"></p>
       </details>
       <div id="nodeTools" hidden>
+        <details id="irPanel" hidden>
+          <summary>Infrarot · Fernbedienungen</summary>
+          <p id="irStatus" role="status"></p>
+          <div class="row">
+            <label>Gespeicherte Taste<select id="irKey"></select></label>
+            <button id="irSend" disabled>Einmal senden</button>
+            <button id="irDelete" hidden>Taste entfernen</button>
+          </div>
+          <p id="irVoice"></p>
+          <div id="irEditor" hidden>
+            <div class="capgrid">
+              <label>Fernbedienung<input id="irRemote" placeholder="Receiver" maxlength="36"></label>
+              <label>Taste<input id="irButton" placeholder="Lauter" maxlength="36"></label>
+              <label>Trägerfrequenz<select id="irCarrier">
+                <option value="38">38 kHz</option><option value="36">36 kHz</option>
+                <option value="40">40 kHz</option><option value="56">56 kHz</option>
+              </select></label>
+            </div>
+            <p>Original auf den Hub richten. Nach dem Start die Taste einmal kurz drücken. Zum Ersetzen denselben Namen wählen und die Taste danach neu freigeben.</p>
+            <button id="irLearn">12 Sekunden anlernen</button>
+          </div>
+          <small>Freigaben pro Taste unter Geräte. Der Hub bestätigt die Annahme. Der Zustand des Zielgeräts bleibt unbekannt.</small>
+        </details>
         <details id="nodeControl">
           <summary>Ausgang testen und Automatik begrenzen</summary>
           <p>Ein Ausgang zur Zeit. Ein Befehl läuft am Gerät nach spätestens 15 Sekunden ohne Erneuerung aus. Nach einem Stopp ist eine neue Prüfung nötig.</p>

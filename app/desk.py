@@ -17,6 +17,7 @@ from . import inventory
 from .partner import Lab
 from .partner.twin import CadProblem
 from .nodes.home import Home
+from .nodes.infrared import Infrared
 from .device_rights import Rights
 from .world import device_panel
 from .valetudo.control import Vacuums
@@ -90,6 +91,7 @@ class Desk:
         self.partner=Lab(self)
         self.rights=Rights(self)
         self.nodes=Home(self)
+        self.ir=Infrared(self.nodes)
         self.vacuum=Vacuums(self)
         self.wled=Lights(self)
         self.world=World(self)

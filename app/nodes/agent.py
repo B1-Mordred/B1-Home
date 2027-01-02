@@ -72,7 +72,7 @@ def verify(public, manifest, blob):
 
 
 def identity(esp):
-    chip = {"ESP32": "esp32dev", "ESP8266": "nodemcuv2"}[esp.CHIP_NAME]
+    chip = {"ESP32": "esp32dev", "ESP32-C3": c.XIAO, "ESP8266": "nodemcuv2"}[esp.CHIP_NAME]
     mac = bytes(esp.read_mac("BASE_MAC"))
     if len(mac) != 6 or mac in (bytes(6), b"\xff" * 6):
         raise ValueError()
@@ -223,8 +223,9 @@ def prepare(generate=False):
 
     with tempfile.TemporaryDirectory() as root:
         ca, fp = certificates(Path(root), "192.168.65.2")
-        for board in c.BOARDS:
-            parts = list(c.PARTS)
+        standard = [part for part in c.PARTS if part != "ir"]
+        variants = [(b, standard.copy()) for b in c.BOARDS]
+        for board, parts in variants + [("esp32dev", ["ir"]), (c.XIAO, ["ir"])]:
             if board == "nodemcuv2":
                 parts.remove("signal")
             config = firmware.render(

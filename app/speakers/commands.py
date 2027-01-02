@@ -105,6 +105,8 @@ def _parse(text, previous):
     from ..cinema.voice import parse as media_intent
     from ..shelly.voice import parse as shelly_intent
     from ..tuya.voice import parse as tuya_intent
+    from ..nodes.infrared import parse as ir_intent
+    if ir:=ir_intent(text):return Intent("nodes",3,"nodes","infrared",ir)
     if switch:=tuya_intent(text):return Intent("tuya",3,"home",*switch)
     if switch:=shelly_intent(text):return Intent("shelly",3,"home",*switch)
     if media:=media_intent(text):return Intent("cinema",3,"cinema",*media)
@@ -932,6 +934,10 @@ async def execute(hub,ctx,intent,auto=False,text="",shared=False):
     if intent.name=="vacuum":
         from ..valetudo.voice import handle
         return await handle(hub,ctx,intent)
+    if intent.name == "nodes" and intent.arg == "infrared":
+        if shared or auto:
+            raise ValueError()
+        return await hub.front.desk.ir.voice(ctx, text, intent.value)
     if intent.name == "nodes" and intent.arg == "output":
         from ..device_rights import propose_output
         return await propose_output(hub, ctx, json.loads(intent.value))

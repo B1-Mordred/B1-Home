@@ -10,7 +10,7 @@ BOARDS = {
     "esp32dev": dict(
         chip="esp32",
         name="ESP32 DevKit · klassisch",
-        pins=dict(sda=21, scl=22, motion=27, guard=32, led=25, fan=26, signal=33),
+        pins=dict(tx=25, rx=27, sda=21, scl=22, motion=27, guard=32, led=25, fan=26, signal=33),
     ),
     "nodemcuv2": dict(
         chip="esp8266",
@@ -18,7 +18,13 @@ BOARDS = {
         pins=dict(sda=4, scl=5, motion=16, guard=14, led=12, fan=13, signal=13),
     ),
 }
+XIAO = "seeed_xiao_esp32c3"
+HARDWARE = {
+    **BOARDS,
+    XIAO: dict(chip="esp32", name="XIAO IR Mate · ESP32-C3 (Board prüfen)", pins=dict(tx=3, rx=4)),
+}
 PARTS = {
+    "ir": "IR-Hub · Sender und Lernempfänger (einzeln wählen)",
     "bme": "BME280 · Temperatur, Feuchte, Druck",
     "lux": "BH1750 · Helligkeit",
     "power": "INA219 · Strom und Leistung",
@@ -152,7 +158,7 @@ def measures(spec):
 def profile(a):
     fields(a, ("board", "parts", "addresses", "maximum", "amps", "thermal"))
     board = a["board"]
-    pins = BOARDS[board]["pins"]
+    pins = HARDWARE[board]["pins"]
     parts = a["parts"]
     if (
         not isinstance(parts, list)
@@ -161,6 +167,8 @@ def profile(a):
         or not set(parts) <= set(PARTS)
     ):
         raise ValueError("Komponenten")
+    if ("ir" in parts or board == XIAO) and (parts != ["ir"] or "tx" not in pins):
+        raise ValueError("IR benötigt ein eigenes ESP32-Profil")
     addr = fields(a.get("addresses", {}), set(OPT) & set(parts))
     result = dict(
         board=board,
@@ -182,11 +190,15 @@ def profile(a):
 
 
 def wiring(s):
-    board = BOARDS[s["board"]]
+    board = HARDWARE[s["board"]]
     pins = board["pins"]
     rows = [board["name"] + " · GPIO-Nummern · Logik 3,3 V"]
     for part in s["parts"]:
-        if part in OPT:
+        if part == "ir":
+            port = f"TX GPIO {pins['tx']} · RX GPIO {pins['rx']} · 38 kHz Standard"
+            rows.append("Nur optisch. Eigenbau mit MOSFET-Treiber und 3,3-V-Empfänger." if s["board"] != XIAO
+                        else "Nur XIAO IR Mate mit D1 als Sender und D2 als Empfänger. Chiptyp allein genügt nicht.")
+        elif part in OPT:
             port = f"SDA {pins['sda']} / SCL {pins['scl']} · 0x{s['addresses'][part]:02X}"
         else:
             port = f"GPIO {pins[part]}"

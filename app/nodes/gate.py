@@ -121,6 +121,8 @@ class Gate:
         self.proc = self.client = None
         self.online = False
         self.rows = {}
+        from .ir_wire import Exchanges
+        self.infrared = Exchanges()
         self.seen = collections.defaultdict(lambda: collections.deque(maxlen=64))
         self.generation = 0
         # The minimal terminal image shares only certificates(), never the broker.
@@ -141,6 +143,12 @@ class Gate:
         if kind == "status":
             if raw != b"online":
                 self.rows.pop(device, None)
+                self.infrared.reset(device)
+            return
+        if kind == "ir":
+            if self.devices[device]["spec"]["parts"] == ["ir"]:
+                with contextlib.suppress(ValueError, TypeError, KeyError, OverflowError, RecursionError):
+                    self.infrared.receive(device, json.loads(raw))
             return
         if kind != "state":
             return
@@ -156,12 +164,14 @@ class Gate:
     def connected(self, generation, value):
         if generation == self.generation:
             self.online = value
+            self.infrared.reset()
             self.telemetry.clear()
             self.rows.clear()
 
     async def down(self):
         self.online = False
         self.generation += 1
+        self.infrared.reset()
         self.rows.clear()
         if self.client:
             self.client.disconnect()
@@ -182,7 +192,7 @@ class Gate:
         passwd = root / "users"
         data = ["b1-gate:" + admin]
         acl = ["user b1-gate", "topic read b1/+/state", "topic read b1/+/status", "topic write b1/+/cmd"]
-        topics=["homeassistant/sensor/+/+/config","homeassistant/binary_sensor/+/+/config","b1/sensors/+/+/state"]
+        topics=["b1/+/ir","homeassistant/sensor/+/+/config","homeassistant/binary_sensor/+/+/config","b1/sensors/+/+/state"]
         acl.extend("topic read "+topic for topic in topics)
         self.telemetry.setup(data,acl)
         for dev, r in self.devices.items():
@@ -195,6 +205,8 @@ class Gate:
                     "topic read b1/" + dev + "/cmd",
                 ]
             )
+            if r["spec"]["parts"] == ["ir"]:
+                acl.append("topic write b1/" + dev + "/ir")
         rpc.save(root / "acl", ("\n".join(acl) + "\n").encode())
         with tempfile.TemporaryDirectory() as work:
             scratch = Path(work) / "users"
@@ -319,10 +331,13 @@ log_dest none
                 await self.restart()
         elif not row:
             raise ValueError()
+        elif op in ("irLearn", "irSend", "irResult"):
+            return self.infrared.request(self, dev, op, a)
         elif op == "stop":
+            self.infrared.reset(dev)
             self.rows.pop(dev, None)
             self.send(dev, dict(n=0, seq=0))
-        elif op == "set":
+        elif op == "set" and row["spec"]["parts"] != ["ir"]:
             stamp, sample, used = self.rows[dev]
             spec = row["spec"]
             if (

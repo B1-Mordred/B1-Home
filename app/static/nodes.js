@@ -122,6 +122,29 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
     $("nodeRollback").disabled=blocked||!m.tested||m.version===d.active&&d.state==="Bereit";
     $("nodeFlash").disabled=blocked;
   }
+  let learning=false;
+  function infrared(d,changed=false){
+    const ir=d?.infrared;
+    $("irPanel").hidden=!ir;
+    if(changed){
+      set("irRemote","");set("irButton","");set("irCarrier",38);
+      empty("irKey","irVoice","irStatus");
+      $("irPanel").open=!!ir;
+    }
+    if(!ir)return;
+    const ready=d.state==="Bereit"&&d.sample&&d.cap>=3;
+    options("irKey",ir.keys.map(k=>[k.id,k.remote+" · "+k.button+" · "+k.khz+" kHz"]));
+    const key=ir.keys.find(k=>k.id===val("irKey"));
+    $("irSend").disabled=!ready||!key?.control||learning;
+    $("irDelete").hidden=!ir.manage||!key;
+    $("irEditor").hidden=!ir.manage;
+    $("irLearn").disabled=!ready||learning;
+    $("irStatus").textContent=learning?"Jetzt einmal kurz die gewünschte Taste drücken. Empfang für 12 Sekunden aktiv.":
+      !ready?"Hub muss bereit, online und mindestens auf Stufe 3 sein.":
+      !ir.manage?"Zum Anlernen die Geräteeinrichtung öffnen.":
+      ir.keys.length+" von 128 Tasten gespeichert.";
+    $("irVoice").textContent=key?"Nach Sprachfreigabe · „Drücke "+key.button+" am "+key.remote+" im "+d.room+"“":"";
+  }
   function selectDevice(){
     const d=active();
     $("nodeTools").hidden=!d;$("nodeHalt").disabled=!d;
@@ -133,6 +156,7 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
         $("nodeFlashPanel").open=d.state==="Neu";
       }
       $("nodePlan").textContent=d.plan;
+      infrared(d,changed);
       const outputs=d.spec.parts.filter(k=>["led","fan","signal"].includes(k));
       $("nodeControl").hidden=!outputs.length;
       options("nodeOut",outputs.map(k=>[k,names[k]]));
@@ -196,7 +220,7 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
     $("nodeOffline").hidden=model.floor;$("nodeWorkspace").hidden=!model.floor;
     $("nodeSetup").hidden=!model.enabled;
     $("nodeLive").parentElement.hidden=!model.enabled;
-    if(first)setup();
+    if(first){selected="";infrared(null,true);setup();}
     const list=model.rooms.map(r=>[r.name,r.name]);
     for(const id of ["nodeLocation","nodeMoveRoom"])options(id,list);
     options("nodeSelect",model.devices.map(d=>[d.device,d.name]));
@@ -205,7 +229,7 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
   }
   function reset(){
     clearTimeout(probeTimer);
-    epoch++;model=null;scope=selected="";probe=null;
+    epoch++;model=null;scope=selected="";probe=null;learning=false;infrared(null,true);
     $("nodeChecked").checked=false;buildHint();
     flashSelection="";$("nodeErase").checked=$("nodeRecover").checked=false;
     $("nodeRecover").disabled=true;$("nodeRecoverHint").textContent="";
@@ -245,6 +269,9 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
     if(["flash","rollback"].includes(verb))$("nodeErase").checked=$("nodeRecover").checked=false;
     await reload();
     if(["register","commission"].includes(verb)){set("nodeSelect",value.device);selectDevice();}
+    if(verb==="irLearn"&&active()?.infrared?.keys.some(k=>k.id===result.irKey)){
+      set("irKey",result.irKey);set("irButton","");infrared(active());
+    }
     return result.text;
   }
   const device=(op,args={})=>save(op,{device:val("nodeSelect"),...args});
@@ -260,6 +287,21 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
     if(e.target.id!=="nodeChecked"){$("nodeChecked").checked=false;empty("nodeWiring");}
     buildHint();
   };
+  $("nodeIRExample").onclick=()=>{
+    set("nodeName","IR-Hub");set("nodeBoard",probe?.board||val("nodeBoard"));set("nodeCap",3);
+    for(const k of Object.keys(model.parts))$("nodePart-"+k).checked=k==="ir";
+    $("nodeChecked").checked=false;empty("nodeWiring");buildHint();
+  };
+  $("irKey").onchange=()=>infrared(active());
+  bind("irLearn",async()=>{
+    const remote=val("irRemote").trim(),button=val("irButton").trim(),mark=epoch;
+    if(!remote||!button)return "Fernbedienung und Taste benennen.";
+    learning=true;infrared(active());
+    try{return await device("irLearn",{remote,button,khz:Number(val("irCarrier"))});}
+    finally{if(mark===epoch){learning=false;infrared(active());}}
+  });
+  bind("irDelete",()=>device("irDelete",{id:val("irKey")}));
+  bind("irSend",async()=>(await sendAction("nodes",{verb:"irSend",value:{device:val("nodeSelect"),id:val("irKey")}})).text);
   $("nodeExample").onclick=()=>{
     set("nodeName","Eckleuchte");set("nodeBoard",probe?.board||"esp32dev");set("nodeMax",60);
     for(const k of Object.keys(model.parts))$("nodePart-"+k).checked=["led","lux","motion","power","bme"].includes(k);
@@ -306,5 +348,17 @@ window.nodeUI=({panel,vacuum,sendAction,confirmAction,bind,options,reload,val,em
     }catch{if(mark===epoch)$("nodeLink").textContent="ESP · Keine aktuelle Verbindung";}
     finally{updating=false;}
   },4000);
-  return {render,reset,refreshPins};
+  function openIR(row){
+    if(!model?.enabled)return;
+    const hub=model.devices.find(d=>d.infrared?.ref===row.id);
+    if(row.managed&&!hub)return;
+    if(hub){
+      set("nodeSelect",hub.device);selectDevice();
+    }
+    const target=$(hub?"irPanel":"nodeSetup");
+    target.open=true;
+    target.scrollIntoView({block:"start"});
+    $(hub?"irKey":"nodeIRExample").focus({preventScroll:true});
+  }
+  return {render,reset,refreshPins,openIR};
 };
